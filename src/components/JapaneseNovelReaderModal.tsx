@@ -423,6 +423,42 @@ const BookChaptersContent: React.FC<{
   </>
 ));
 
+function syncVocabTokensInContainer(
+  container: HTMLElement | null,
+  vocabMap: VocabDictionaryMap
+): void {
+  if (!container) return;
+  const nodes = container.querySelectorAll<HTMLElement>('.jp-tok');
+  for (let i = 0; i < nodes.length; i++) {
+    const el = nodes[i];
+    const surface = el.dataset.jpW || '';
+    const lemma = el.dataset.jpL || surface;
+    const pos = el.dataset.jpPos || 'noun';
+    const effectiveStatus = resolveEffectiveWordStatus(
+      lemma,
+      surface,
+      pos,
+      vocabMap
+    );
+    if (el.dataset.jpStatus !== effectiveStatus) {
+      el.dataset.jpStatus = effectiveStatus;
+    }
+    const entry = getWordVocabEntry(lemma, surface);
+    if (
+      entry?.customPitchPattern &&
+      el.dataset.jpPitch !== entry.customPitchPattern
+    ) {
+      el.dataset.jpPitch = entry.customPitchPattern;
+    }
+    if (
+      typeof entry?.customPitchNum === 'number' &&
+      el.dataset.jpPn !== String(entry.customPitchNum)
+    ) {
+      el.dataset.jpPn = String(entry.customPitchNum);
+    }
+  }
+}
+
 export const JapaneseNovelReaderModal: React.FC<
   JapaneseNovelReaderModalProps
 > = ({ target, userId, onClose, onLogReadingSession, onBookLibraryChanged }) => {
@@ -440,6 +476,7 @@ export const JapaneseNovelReaderModal: React.FC<
   const ytRetryTimersRef = useRef<number[]>([]);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const vnVerticalViewportRef = useRef<HTMLDivElement | null>(null);
+  const vnCardScrollRef = useRef<HTMLDivElement | null>(null);
   const vnStreamEndRef = useRef<HTMLDivElement | null>(null);
   const articleRef = useRef<HTMLElement | null>(null);
   const focusArticleRef = useRef<HTMLDivElement | null>(null);
@@ -1823,20 +1860,6 @@ export const JapaneseNovelReaderModal: React.FC<
     if (el) el.scrollLeft = 0;
   }, [vnIndex, book?.currentChapter, prefs.readingMode, prefs.writingMode]);
 
-  // Smoothly scroll stream view to latest revealed VN paragraph
-  useEffect(() => {
-    if (
-      prefs.readingMode === 'vn' &&
-      prefs.vnDisplayStyle === 'stream' &&
-      vnStreamEndRef.current
-    ) {
-      vnStreamEndRef.current.scrollIntoView({
-        behavior: 'smooth',
-        block: 'end',
-      });
-    }
-  }, [vnIndex, prefs.readingMode, prefs.vnDisplayStyle]);
-
   // Synchronously initialize strict line-by-line reveal in VN mode before frame paint
   useLayoutEffect(() => {
     if (
@@ -1851,8 +1874,23 @@ export const JapaneseNovelReaderModal: React.FC<
       return;
     }
 
+    if (prefs.vnDisplayStyle === 'card' && prefs.writingMode === 'horizontal') {
+      if (vnCardScrollRef.current) {
+        vnCardScrollRef.current.scrollTop = 0;
+      }
+    } else if (prefs.vnDisplayStyle === 'stream' && vnStreamEndRef.current) {
+      vnStreamEndRef.current.scrollIntoView({
+        behavior: 'auto',
+        block: 'end',
+      });
+    }
+
     const article = articleRef.current;
     if (!article) return;
+
+    if (prefs.textColorMode !== 'off' || prefs.wordUnderline) {
+      syncVocabTokensInContainer(article, loadVocabStore());
+    }
 
     const targets = Array.from(
       article.querySelectorAll<HTMLElement>('[data-vn-reveal="true"]')
@@ -1882,6 +1920,8 @@ export const JapaneseNovelReaderModal: React.FC<
     prefs.writingMode,
     prefs.vnAnimation,
     prefs.vnParagraphsPerStep,
+    prefs.textColorMode,
+    prefs.wordUnderline,
     vnIndex,
     chapterParagraphs.length,
     animPreviewTick,
@@ -2054,9 +2094,12 @@ export const JapaneseNovelReaderModal: React.FC<
     userInteractedSinceRestoreRef.current = true;
 
     if (prefs.readingMode === 'vn') {
-      if (vnRevealControllerRef.current?.isRunning()) {
+      if (vnRevealControllerRef.current?.hasUnrevealedLines()) {
         vnRevealControllerRef.current.finishNow();
         return;
+      }
+      if (vnRevealControllerRef.current?.isRunning()) {
+        vnRevealControllerRef.current.finishNow();
       }
       const nextVn = vnIndex + prefs.vnParagraphsPerStep;
       if (nextVn >= chapterParagraphs.length) {
@@ -2172,6 +2215,9 @@ export const JapaneseNovelReaderModal: React.FC<
     userInteractedSinceRestoreRef.current = true;
 
     if (prefs.readingMode === 'vn') {
+      if (vnRevealControllerRef.current?.isRunning()) {
+        vnRevealControllerRef.current.finishNow();
+      }
       if (vnIndex <= 0) {
         if (book.currentChapter > 0) {
           handleSwitchChapter(book.currentChapter - 1, { jumpToEnd: true });
@@ -4322,40 +4368,8 @@ export const JapaneseNovelReaderModal: React.FC<
 
   useLayoutEffect(() => {
     if (!isWordMarkerActive) return;
-    const syncContainer = (container: HTMLElement | null) => {
-      if (!container) return;
-      const nodes = container.querySelectorAll<HTMLElement>('.jp-tok');
-      for (let i = 0; i < nodes.length; i++) {
-        const el = nodes[i];
-        const surface = el.dataset.jpW || '';
-        const lemma = el.dataset.jpL || surface;
-        const pos = el.dataset.jpPos || 'noun';
-        const effectiveStatus = resolveEffectiveWordStatus(
-          lemma,
-          surface,
-          pos,
-          vocabMap
-        );
-        if (el.dataset.jpStatus !== effectiveStatus) {
-          el.dataset.jpStatus = effectiveStatus;
-        }
-        const entry = getWordVocabEntry(lemma, surface);
-        if (
-          entry?.customPitchPattern &&
-          el.dataset.jpPitch !== entry.customPitchPattern
-        ) {
-          el.dataset.jpPitch = entry.customPitchPattern;
-        }
-        if (
-          typeof entry?.customPitchNum === 'number' &&
-          el.dataset.jpPn !== String(entry.customPitchNum)
-        ) {
-          el.dataset.jpPn = String(entry.customPitchNum);
-        }
-      }
-    };
-    syncContainer(articleRef.current);
-    syncContainer(focusArticleRef.current);
+    syncVocabTokensInContainer(articleRef.current, vocabMap);
+    syncVocabTokensInContainer(focusArticleRef.current, vocabMap);
   }, [
     isWordMarkerActive,
     prefs.textColorMode,
@@ -8126,7 +8140,7 @@ export const JapaneseNovelReaderModal: React.FC<
                   ref={
                     prefs.writingMode === 'vertical'
                       ? vnVerticalViewportRef
-                      : undefined
+                      : vnCardScrollRef
                   }
                   onWheel={
                     prefs.writingMode === 'vertical' ? handleWheel : undefined

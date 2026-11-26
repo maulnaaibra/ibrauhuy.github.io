@@ -4,6 +4,7 @@ export interface VnRevealController {
   finishNow: () => void;
   cancel: () => void;
   isRunning: () => boolean;
+  hasUnrevealedLines: () => boolean;
 }
 
 export interface VnRevealOptions {
@@ -84,7 +85,119 @@ function computeMedian(values: number[], fallback: number): number {
     : sorted[mid];
 }
 
-function collectAtomicUnits(root: HTMLElement): CollectedUnit[] {
+function collectBaseTextNodes(
+  el: HTMLElement,
+  nodes: Text[] = []
+): Text[] {
+  const doc = el.ownerDocument;
+  const TEXT_NODE = doc.defaultView?.Node.TEXT_NODE ?? 3;
+  const ELEMENT_NODE = doc.defaultView?.Node.ELEMENT_NODE ?? 1;
+  const children = el.childNodes;
+  for (let i = 0; i < children.length; i += 1) {
+    const child = children[i];
+    if (child.nodeType === TEXT_NODE) {
+      const t = child as Text;
+      if (t.data && t.data.trim().length > 0) nodes.push(t);
+    } else if (child.nodeType === ELEMENT_NODE) {
+      const childEl = child as HTMLElement;
+      const tag = childEl.tagName.toUpperCase();
+      if (tag === 'RT' || tag === 'RP' || tag === 'SCRIPT' || tag === 'STYLE') {
+        continue;
+      }
+      collectBaseTextNodes(childEl, nodes);
+    }
+  }
+  return nodes;
+}
+
+function measureElementBaseRect(
+  el: HTMLElement,
+  range: Range,
+  writingMode: 'horizontal' | 'vertical'
+): {
+  metrics: { primaryCenter: number; crossCenter: number; thickness: number } | null;
+  wrapsMultipleLines: boolean;
+} {
+  const tag = el.tagName.toUpperCase();
+  if (tag === 'IMG' || tag === 'SVG') {
+    const r = el.getBoundingClientRect();
+    return {
+      metrics:
+        r.width > 0.5 && r.height > 0.5
+          ? getRectMetrics(r, writingMode)
+          : null,
+      wrapsMultipleLines: false,
+    };
+  }
+
+  const baseTexts = collectBaseTextNodes(el);
+  if (baseTexts.length === 0) {
+    const r = el.getBoundingClientRect();
+    return {
+      metrics:
+        r.width > 0.5 && r.height > 0.5
+          ? getRectMetrics(r, writingMode)
+          : null,
+      wrapsMultipleLines: false,
+    };
+  }
+
+  let minLeft = Infinity;
+  let maxRight = -Infinity;
+  let minTop = Infinity;
+  let maxBottom = -Infinity;
+  const lineCenters: number[] = [];
+  let refThickness = 18;
+
+  for (const textNode of baseTexts) {
+    range.selectNodeContents(textNode);
+    const rects = range.getClientRects();
+    for (let i = 0; i < rects.length; i += 1) {
+      const r = rects[i];
+      if (r.width <= 0.4 || r.height <= 0.4) continue;
+      const m = getRectMetrics(r, writingMode);
+      refThickness = m.thickness;
+      if (!lineCenters.some((c) => Math.abs(c - m.primaryCenter) <= Math.max(4, refThickness * 0.45))) {
+        lineCenters.push(m.primaryCenter);
+      }
+      if (r.left < minLeft) minLeft = r.left;
+      if (r.right > maxRight) maxRight = r.right;
+      if (r.top < minTop) minTop = r.top;
+      if (r.bottom > maxBottom) maxBottom = r.bottom;
+    }
+  }
+
+  if (!Number.isFinite(minLeft)) {
+    const r = el.getBoundingClientRect();
+    return {
+      metrics:
+        r.width > 0.5 && r.height > 0.5
+          ? getRectMetrics(r, writingMode)
+          : null,
+      wrapsMultipleLines: false,
+    };
+  }
+
+  const mergedRect = {
+    left: minLeft,
+    right: maxRight,
+    top: minTop,
+    bottom: maxBottom,
+    width: maxRight - minLeft,
+    height: maxBottom - minTop,
+  } as DOMRect;
+
+  return {
+    metrics: getRectMetrics(mergedRect, writingMode),
+    wrapsMultipleLines: lineCenters.length > 1,
+  };
+}
+
+function collectAtomicUnits(
+  root: HTMLElement,
+  range: Range,
+  writingMode: 'horizontal' | 'vertical'
+): CollectedUnit[] {
   const units: CollectedUnit[] = [];
   const doc = root.ownerDocument;
   const TEXT_NODE = doc.defaultView?.Node.TEXT_NODE ?? 3;
@@ -110,6 +223,17 @@ function collectAtomicUnits(root: HTMLElement): CollectedUnit[] {
         if (tag === 'RUBY' || tag === 'IMG' || tag === 'SVG') {
           units.push({ kind: 'element', node: el });
           continue;
+        }
+        if (el.classList.contains('jp-tok')) {
+          const { wrapsMultipleLines } = measureElementBaseRect(
+            el,
+            range,
+            writingMode
+          );
+          if (!wrapsMultipleLines) {
+            units.push({ kind: 'element', node: el });
+            continue;
+          }
         }
         walk(el);
       }
@@ -141,12 +265,12 @@ function measureVisibleCodepoint(
 
   const maxDist = Math.max(cpIndex - minCp, maxCp - cpIndex);
   for (let d = 1; d <= maxDist; d += 1) {
-    if (cpIndex + d <= maxCp) {
-      const r = tryIdx(cpIndex + d);
-      if (r) return getRectMetrics(r, writingMode);
-    }
     if (cpIndex - d >= minCp) {
       const r = tryIdx(cpIndex - d);
+      if (r) return getRectMetrics(r, writingMode);
+    }
+    if (cpIndex + d <= maxCp) {
+      const r = tryIdx(cpIndex + d);
       if (r) return getRectMetrics(r, writingMode);
     }
   }
@@ -157,18 +281,17 @@ function measureVisualRuns(
   root: HTMLElement,
   writingMode: 'horizontal' | 'vertical'
 ): MeasuredUnit[] {
-  const collected = collectAtomicUnits(root);
-  if (collected.length === 0) return [];
-
   const doc = root.ownerDocument;
   const range = doc.createRange();
+  const collected = collectAtomicUnits(root, range, writingMode);
+  if (collected.length === 0) return [];
+
   const measured: MeasuredUnit[] = [];
 
   for (const unit of collected) {
     if (unit.kind === 'element') {
-      const r = unit.node.getBoundingClientRect();
-      if (r.width <= 0.5 || r.height <= 0.5) continue;
-      const metrics = getRectMetrics(r, writingMode);
+      const { metrics } = measureElementBaseRect(unit.node, range, writingMode);
+      if (!metrics) continue;
       measured.push({
         kind: 'element',
         el: unit.node,
@@ -320,6 +443,7 @@ export function startLineByLineReveal(
       finishNow: () => {},
       cancel: () => {},
       isRunning: () => false,
+      hasUnrevealedLines: () => false,
     };
   }
 
@@ -334,6 +458,7 @@ export function startLineByLineReveal(
       finishNow: () => {},
       cancel: () => {},
       isRunning: () => false,
+      hasUnrevealedLines: () => false,
     };
   }
 
@@ -389,6 +514,7 @@ export function startLineByLineReveal(
       finishNow: () => {},
       cancel: () => {},
       isRunning: () => false,
+      hasUnrevealedLines: () => false,
     };
   }
 
@@ -559,6 +685,7 @@ export function startLineByLineReveal(
       finishNow: () => {},
       cancel: () => {},
       isRunning: () => false,
+      hasUnrevealedLines: () => false,
     };
   }
 
@@ -568,12 +695,13 @@ export function startLineByLineReveal(
   let startTime: number | null = null;
   let nextIdx = 0;
   let running = true;
-  const finishAtMs = flatLines.length * stepMs + transitionTailMs + 30;
+  const finishAtMs =
+    Math.max(0, flatLines.length - 1) * stepMs + transitionTailMs + 30;
 
   const restoreAllDom = () => {
     for (const r of directRestores) {
-      r.el.style.opacity = r.prevOpacity;
       r.el.style.transition = r.prevTransition;
+      r.el.style.opacity = r.prevOpacity;
       r.el.style.willChange = r.prevWillChange;
     }
 
@@ -642,5 +770,6 @@ export function startLineByLineReveal(
       cleanup();
     },
     isRunning: () => running,
+    hasUnrevealedLines: () => running && nextIdx < entries.length,
   };
 }
