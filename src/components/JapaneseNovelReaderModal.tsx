@@ -347,6 +347,47 @@ const READER_SHORTCUTS: Array<{ keys: string[]; desc: string }> = [
   { keys: ['Esc'], desc: 'Tutup panel / keluar dari Reader' },
 ];
 
+interface LiveReaderMetricsSnapshot {
+  sessionActiveSec: number;
+  sessionCharsRead: number;
+  speedSamples: ReaderSpeedSample[];
+  isUserIdle: boolean;
+  isSessionPaused: boolean;
+}
+
+type LiveStatsSubscribeFn = (listener: () => void) => () => void;
+type LiveStatsSnapshotFn = () => LiveReaderMetricsSnapshot;
+
+function useLiveReaderMetrics(
+  subscribe: LiveStatsSubscribeFn,
+  getSnapshot: LiveStatsSnapshotFn
+): LiveReaderMetricsSnapshot & {
+  sessionCph: number;
+  rollingCph: number;
+  charsPerHour: number;
+} {
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    return subscribe(() => setTick((t) => (t + 1) & 0xffffff));
+  }, [subscribe]);
+
+  const snap = getSnapshot();
+  const sessionCph = computeCharsPerHour(
+    snap.sessionCharsRead,
+    snap.sessionActiveSec
+  );
+  const latest =
+    snap.speedSamples.length > 0
+      ? snap.speedSamples[snap.speedSamples.length - 1]
+      : undefined;
+  const rollingCph =
+    latest && latest.instantCph > 0 ? latest.instantCph : sessionCph;
+  const charsPerHour = sessionCph > 0 ? sessionCph : rollingCph;
+
+  return { ...snap, sessionCph, rollingCph, charsPerHour };
+}
+
 const ReaderSessionTimerButton: React.FC<{
   active: boolean;
   resetToken: number;
@@ -395,6 +436,223 @@ const ReaderSessionTimerButton: React.FC<{
   );
 });
 
+const ReaderLiveTimerBadge: React.FC<{
+  active: boolean;
+  resetToken: number;
+  subscribe: LiveStatsSubscribeFn;
+  getSnapshot: LiveStatsSnapshotFn;
+  onLog: (minutes: number) => void;
+}> = React.memo(({ active, resetToken, subscribe, getSnapshot, onLog }) => {
+  const { sessionActiveSec, isSessionPaused, isUserIdle } =
+    useLiveReaderMetrics(subscribe, getSnapshot);
+  return (
+    <ReaderSessionTimerButton
+      active={active}
+      resetToken={resetToken}
+      externalSec={sessionActiveSec}
+      paused={isSessionPaused || isUserIdle}
+      onLog={onLog}
+    />
+  );
+});
+
+const ReaderLiveSpeedTriggerButton: React.FC<{
+  variant: 'desktop' | 'mobile';
+  showStatsModal: boolean;
+  subtleBtnClass: string;
+  subscribe: LiveStatsSubscribeFn;
+  getSnapshot: LiveStatsSnapshotFn;
+  onOpenStats: () => void;
+}> = React.memo(
+  ({
+    variant,
+    showStatsModal,
+    subtleBtnClass,
+    subscribe,
+    getSnapshot,
+    onOpenStats,
+  }) => {
+    const { charsPerHour } = useLiveReaderMetrics(subscribe, getSnapshot);
+    const speedLabel =
+      charsPerHour > 0
+        ? charsPerHour >= 1000
+          ? `${(charsPerHour / 1000).toFixed(1)}k/j`
+          : `${charsPerHour}/j`
+        : 'Stats';
+
+    if (variant === 'mobile') {
+      return (
+        <button
+          type="button"
+          onClick={onOpenStats}
+          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
+            charsPerHour > 0
+              ? 'bg-sky-500/20 border-sky-400/40 text-sky-300'
+              : subtleBtnClass
+          }`}
+        >
+          <Gauge className="w-3 h-3" />
+          <span className="font-mono">{speedLabel}</span>
+        </button>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        onClick={onOpenStats}
+        title="Statistik & Kecepatan Membaca (I)"
+        className={`hidden sm:inline-flex p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold items-center gap-1 transition cursor-pointer ${
+          showStatsModal
+            ? 'bg-sky-500 text-slate-950 border-sky-400'
+            : charsPerHour > 0
+              ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
+              : subtleBtnClass
+        }`}
+      >
+        <Gauge className="w-3.5 h-3.5 shrink-0" />
+        <span className="font-mono text-[11px]">{speedLabel}</span>
+      </button>
+    );
+  }
+);
+
+const ReaderLiveFooterSpeedButton: React.FC<{
+  subscribe: LiveStatsSubscribeFn;
+  getSnapshot: LiveStatsSnapshotFn;
+  onOpenStats: () => void;
+}> = React.memo(({ subscribe, getSnapshot, onOpenStats }) => {
+  const { charsPerHour } = useLiveReaderMetrics(subscribe, getSnapshot);
+  if (charsPerHour <= 0) return null;
+  return (
+    <button
+      type="button"
+      onClick={onOpenStats}
+      title="Klik untuk buka Statistik & Grafik Kecepatan Membaca (I)"
+      className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-white/10 text-sky-400 font-bold transition cursor-pointer shrink-0"
+    >
+      <span>•</span>
+      <span>~{charsPerHour.toLocaleString('id-ID')} huruf/jam</span>
+    </button>
+  );
+});
+
+const ReaderLiveFloatingSpeedHud: React.FC<{
+  remainingBookChars: number;
+  hideChrome: boolean;
+  readingMode: ReaderMode;
+  panelClassName: string;
+  subscribe: LiveStatsSubscribeFn;
+  getSnapshot: LiveStatsSnapshotFn;
+  onOpenStats: () => void;
+}> = React.memo(
+  ({
+    remainingBookChars,
+    hideChrome,
+    readingMode,
+    panelClassName,
+    subscribe,
+    getSnapshot,
+    onOpenStats,
+  }) => {
+    const { charsPerHour, sessionCharsRead, sessionActiveSec } =
+      useLiveReaderMetrics(subscribe, getSnapshot);
+    return (
+      <button
+        type="button"
+        onClick={onOpenStats}
+        title="Klik untuk buka Statistik Lengkap Membaca (I)"
+        className={`fixed left-3 z-[104] px-2.5 py-1 rounded-xl border backdrop-blur-md shadow-lg text-[10px] font-mono font-bold inline-flex items-center gap-2 transition hover:scale-[1.02] cursor-pointer ${
+          hideChrome
+            ? 'bottom-[max(0.45rem,env(safe-area-inset-bottom))]'
+            : readingMode === 'vn'
+              ? 'bottom-16'
+              : 'bottom-12'
+        } ${panelClassName}`}
+      >
+        <Gauge className="w-3 h-3 text-sky-400 shrink-0" />
+        <span className="text-sky-300">
+          {charsPerHour > 0
+            ? `${charsPerHour.toLocaleString('id-ID')}/j`
+            : 'Mengukur...'}
+        </span>
+        <span className="opacity-65">+{sessionCharsRead.toLocaleString('id-ID')}</span>
+        <span className="opacity-65">{formatStopwatchClock(sessionActiveSec)}</span>
+        {charsPerHour >= 100 && (
+          <span className="hidden sm:inline text-violet-300">
+            • {formatEstimatedRemaining(remainingBookChars, charsPerHour)}
+          </span>
+        )}
+      </button>
+    );
+  }
+);
+
+const ReaderStatsModalLiveHost: React.FC<{
+  onClose: () => void;
+  book: StoredNovelBook | null;
+  readCharsInBook: number;
+  chapterRemainingChars: number;
+  bookPct: number;
+  showSpeedHud: boolean;
+  onToggleShowSpeedHud: () => void;
+  onTogglePause: () => void;
+  onResetSession: () => void;
+  onLogSessionToTracker: (minutes: number) => void;
+  onJumpChapter: (chapterIdx: number) => void;
+  themeStyle: {
+    panel: string;
+    subtleBtn: string;
+    mutedText: string;
+    accentText: string;
+  };
+  subscribe: LiveStatsSubscribeFn;
+  getSnapshot: LiveStatsSnapshotFn;
+}> = React.memo(
+  ({
+    subscribe,
+    getSnapshot,
+    onClose,
+    book,
+    readCharsInBook,
+    chapterRemainingChars,
+    bookPct,
+    showSpeedHud,
+    onToggleShowSpeedHud,
+    onTogglePause,
+    onResetSession,
+    onLogSessionToTracker,
+    onJumpChapter,
+    themeStyle,
+  }) => {
+    const live = useLiveReaderMetrics(subscribe, getSnapshot);
+    return (
+      <ReaderStatsModal
+        open={true}
+        onClose={onClose}
+        book={book}
+        readCharsInBook={readCharsInBook}
+        chapterRemainingChars={chapterRemainingChars}
+        bookPct={bookPct}
+        sessionCharsRead={live.sessionCharsRead}
+        sessionActiveSec={live.sessionActiveSec}
+        sessionCph={live.sessionCph}
+        rollingCph={live.rollingCph}
+        speedSamples={live.speedSamples}
+        isPaused={live.isSessionPaused}
+        isIdle={live.isUserIdle}
+        showSpeedHud={showSpeedHud}
+        onToggleShowSpeedHud={onToggleShowSpeedHud}
+        onTogglePause={onTogglePause}
+        onResetSession={onResetSession}
+        onLogSessionToTracker={onLogSessionToTracker}
+        onJumpChapter={onJumpChapter}
+        themeStyle={themeStyle}
+      />
+    );
+  }
+);
+
 function formatFocusAudioTime(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '0:00';
   const total = Math.floor(sec);
@@ -409,42 +667,55 @@ function formatFocusAudioTime(sec: number): string {
 
 const PAGE_GAP = 48;
 
+const ChapterSectionBlock: React.FC<{
+  idx: number;
+  title: string;
+  html: string;
+  showDivider: boolean;
+}> = React.memo(({ idx, title, html, showDivider }) => (
+  <section data-chapter-index={idx} className="jp-chapter-section">
+    {showDivider && (
+      <div className="jp-chapter-divider" aria-label={`Bab ${idx + 1}: ${title}`}>
+        <span className="jp-chapter-badge">
+          <span>Bab {idx + 1}</span>
+          {title && <span className="opacity-80">• {title}</span>}
+        </span>
+      </div>
+    )}
+    <div dangerouslySetInnerHTML={{ __html: html }} />
+  </section>
+));
+
 const BookChaptersContent: React.FC<{
   chapters: StoredNovelChapter[];
   showChapterDividers: boolean;
-}> = React.memo(({ chapters, showChapterDividers }) => (
-  <>
-    {chapters.map((ch, idx) => (
-      <section
-        key={ch.id || `ch-${idx}`}
-        data-chapter-index={idx}
-        className="jp-chapter-section"
-      >
-        {showChapterDividers && chapters.length > 1 && (
-          <div
-            className="jp-chapter-divider"
-            aria-label={`Bab ${idx + 1}: ${ch.title}`}
-          >
-            <span className="jp-chapter-badge">
-              <span>Bab {idx + 1}</span>
-              {ch.title && <span className="opacity-80">• {ch.title}</span>}
-            </span>
-          </div>
-        )}
-        <div dangerouslySetInnerHTML={{ __html: ch.html }} />
-      </section>
-    ))}
-  </>
-));
+}> = React.memo(({ chapters, showChapterDividers }) => {
+  const showDivs = showChapterDividers && chapters.length > 1;
+  return (
+    <>
+      {chapters.map((ch, idx) => (
+        <ChapterSectionBlock
+          key={ch.id || `ch-${idx}`}
+          idx={idx}
+          title={ch.title}
+          html={ch.html}
+          showDivider={showDivs}
+        />
+      ))}
+    </>
+  );
+});
 
 function syncVocabTokensInContainer(
   container: HTMLElement | null,
-  vocabMap: VocabDictionaryMap
+  vocabMap: VocabDictionaryMap,
+  forceAll = true
 ): void {
   if (!container) return;
-  const nodes = container.querySelectorAll<HTMLElement>('.jp-tok');
+  const nodes = container.getElementsByClassName('jp-tok');
   for (let i = 0; i < nodes.length; i++) {
-    const el = nodes[i];
+    const el = nodes[i] as HTMLElement;
+    if (!forceAll && el.dataset.jpStatus) continue;
     const surface = el.dataset.jpW || '';
     const lemma = el.dataset.jpL || surface;
     const pos = el.dataset.jpPos || 'noun';
@@ -457,7 +728,9 @@ function syncVocabTokensInContainer(
     if (el.dataset.jpStatus !== effectiveStatus) {
       el.dataset.jpStatus = effectiveStatus;
     }
-    const entry = getWordVocabEntry(lemma, surface);
+    const entry =
+      (lemma ? vocabMap[lemma] : undefined) ||
+      (surface ? vocabMap[surface] : undefined);
     if (
       entry?.customPitchPattern &&
       el.dataset.jpPitch !== entry.customPitchPattern
@@ -598,11 +871,6 @@ export const JapaneseNovelReaderModal: React.FC<
   const sessionStartMsRef = useRef<number>(Date.now());
   const [timerResetToken, setTimerResetToken] = useState(0);
   const [showStatsModal, setShowStatsModal] = useState(false);
-  const [sessionActiveSec, setSessionActiveSec] = useState(0);
-  const [sessionCharsRead, setSessionCharsRead] = useState(0);
-  const [isSessionPaused, setIsSessionPaused] = useState(false);
-  const [isUserIdle, setIsUserIdle] = useState(false);
-  const [speedSamples, setSpeedSamples] = useState<ReaderSpeedSample[]>([]);
   const sessionIdRef = useRef<string>(
     `ses-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
   );
@@ -611,12 +879,38 @@ export const JapaneseNovelReaderModal: React.FC<
   const lastReadCharsSnapshotRef = useRef<number | null>(null);
   const sessionActiveSecRef = useRef(0);
   const sessionCharsReadRef = useRef(0);
+  const speedSamplesRef = useRef<ReaderSpeedSample[]>([]);
   const isSessionPausedRef = useRef(false);
-  isSessionPausedRef.current = isSessionPaused;
+  const isUserIdleRef = useRef(false);
   const audioPlaybackActiveRef = useRef(false);
   audioPlaybackActiveRef.current = audioPlaybackActive;
   const committedCharsRef = useRef(0);
   const committedSecRef = useRef(0);
+  const scrollRafRef = useRef<number | null>(null);
+  const pendingTokenWindowAnchorRef = useRef<{
+    chapterIndex: number;
+    offset: number;
+  } | null>(null);
+  const liveStatsListenersRef = useRef<Set<() => void>>(new Set());
+  const notifyLiveStats = useCallback(() => {
+    liveStatsListenersRef.current.forEach((fn) => fn());
+  }, []);
+  const subscribeLiveStats = useCallback<LiveStatsSubscribeFn>((listener) => {
+    liveStatsListenersRef.current.add(listener);
+    return () => {
+      liveStatsListenersRef.current.delete(listener);
+    };
+  }, []);
+  const getLiveStatsSnapshot = useCallback<LiveStatsSnapshotFn>(
+    () => ({
+      sessionActiveSec: sessionActiveSecRef.current,
+      sessionCharsRead: sessionCharsReadRef.current,
+      speedSamples: speedSamplesRef.current,
+      isUserIdle: isUserIdleRef.current,
+      isSessionPaused: isSessionPausedRef.current,
+    }),
+    []
+  );
   const [selectedSentence, setSelectedSentence] = useState('');
 
   const [yatsuLinks, setYatsuLinks] = useState<Record<string, string>>(
@@ -748,14 +1042,13 @@ export const JapaneseNovelReaderModal: React.FC<
       sessionIdRef.current = `ses-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       sessionActiveSecRef.current = 0;
       sessionCharsReadRef.current = 0;
+      speedSamplesRef.current = [];
+      isSessionPausedRef.current = false;
+      isUserIdleRef.current = false;
       committedCharsRef.current = 0;
       committedSecRef.current = 0;
-      setSessionActiveSec(0);
-      setSessionCharsRead(0);
-      setSpeedSamples([]);
-      setIsSessionPaused(false);
-      setIsUserIdle(false);
       lastActivityAtRef.current = Date.now();
+      notifyLiveStats();
       setTimerResetToken((t) => t + 1);
       setSavedBooks(allSaved);
       if (loaded) {
@@ -1244,31 +1537,28 @@ export const JapaneseNovelReaderModal: React.FC<
             );
             ratio = 1;
           } else {
-            const bounds = sections.map((sec) => {
-              const r = sec.getBoundingClientRect();
-              const start = Math.max(0, vpRect.right - r.right + scrolledX);
-              const end = Math.max(start, vpRect.right - r.left + scrolledX);
-              return {
-                idx: Number(sec.dataset.chapterIndex ?? 0),
-                start,
-                end,
-              };
-            });
             const threshold =
               scrolledX + Math.min(96, Math.round(el.clientWidth * 0.25));
-            let activeB = bounds[0];
-            for (let i = 0; i < bounds.length; i++) {
-              if (bounds[i].start <= threshold) {
-                activeB = bounds[i];
-              } else {
+            let activeIdx = Number(sections[0].dataset.chapterIndex ?? 0);
+            let activeStart = 0;
+            let activeEnd = 1;
+            for (let i = 0; i < sections.length; i++) {
+              const sec = sections[i];
+              const r = sec.getBoundingClientRect();
+              const start = Math.max(0, vpRect.right - r.right + scrolledX);
+              if (start <= threshold) {
+                activeIdx = Number(sec.dataset.chapterIndex ?? i);
+                activeStart = start;
+                activeEnd = Math.max(start, vpRect.right - r.left + scrolledX);
+              } else if (start > threshold + 64) {
                 break;
               }
             }
-            chapterIndex = activeB.idx;
-            const span = Math.max(1, activeB.end - activeB.start);
+            chapterIndex = activeIdx;
+            const span = Math.max(1, activeEnd - activeStart);
             ratio = Math.min(
               1,
-              Math.max(0, (scrolledX - activeB.start) / span)
+              Math.max(0, (scrolledX - activeStart) / span)
             );
           }
         } else if (isPaginated) {
@@ -1280,34 +1570,28 @@ export const JapaneseNovelReaderModal: React.FC<
             );
             ratio = 1;
           } else {
-            const bounds = sections.map((sec) => {
-              const r = sec.getBoundingClientRect();
-              const start = Math.max(0, r.left - vpRect.left + el.scrollLeft);
-              const end = Math.max(
-                start,
-                r.right - vpRect.left + el.scrollLeft
-              );
-              return {
-                idx: Number(sec.dataset.chapterIndex ?? 0),
-                start,
-                end,
-              };
-            });
             const threshold =
               el.scrollLeft + Math.min(120, Math.round(el.clientWidth * 0.35));
-            let activeB = bounds[0];
-            for (let i = 0; i < bounds.length; i++) {
-              if (bounds[i].start <= threshold) {
-                activeB = bounds[i];
-              } else {
+            let activeIdx = Number(sections[0].dataset.chapterIndex ?? 0);
+            let activeStart = 0;
+            let activeEnd = 1;
+            for (let i = 0; i < sections.length; i++) {
+              const sec = sections[i];
+              const r = sec.getBoundingClientRect();
+              const start = Math.max(0, r.left - vpRect.left + el.scrollLeft);
+              if (start <= threshold) {
+                activeIdx = Number(sec.dataset.chapterIndex ?? i);
+                activeStart = start;
+                activeEnd = Math.max(start, r.right - vpRect.left + el.scrollLeft);
+              } else if (start > threshold + 64) {
                 break;
               }
             }
-            chapterIndex = activeB.idx;
-            const span = Math.max(1, activeB.end - activeB.start);
+            chapterIndex = activeIdx;
+            const span = Math.max(1, activeEnd - activeStart);
             ratio = Math.min(
               1,
-              Math.max(0, (el.scrollLeft - activeB.start) / span)
+              Math.max(0, (el.scrollLeft - activeStart) / span)
             );
           }
         } else {
@@ -1319,31 +1603,28 @@ export const JapaneseNovelReaderModal: React.FC<
             );
             ratio = 1;
           } else {
-            const bounds = sections.map((sec) => {
-              const r = sec.getBoundingClientRect();
-              const start = Math.max(0, r.top - vpRect.top + el.scrollTop);
-              const end = Math.max(start, r.bottom - vpRect.top + el.scrollTop);
-              return {
-                idx: Number(sec.dataset.chapterIndex ?? 0),
-                start,
-                end,
-              };
-            });
             const threshold =
               el.scrollTop + Math.min(96, Math.round(el.clientHeight * 0.2));
-            let activeB = bounds[0];
-            for (let i = 0; i < bounds.length; i++) {
-              if (bounds[i].start <= threshold) {
-                activeB = bounds[i];
-              } else {
+            let activeIdx = Number(sections[0].dataset.chapterIndex ?? 0);
+            let activeStart = 0;
+            let activeEnd = 1;
+            for (let i = 0; i < sections.length; i++) {
+              const sec = sections[i];
+              const r = sec.getBoundingClientRect();
+              const start = Math.max(0, r.top - vpRect.top + el.scrollTop);
+              if (start <= threshold) {
+                activeIdx = Number(sec.dataset.chapterIndex ?? i);
+                activeStart = start;
+                activeEnd = Math.max(start, r.bottom - vpRect.top + el.scrollTop);
+              } else if (start > threshold + 64) {
                 break;
               }
             }
-            chapterIndex = activeB.idx;
-            const span = Math.max(1, activeB.end - activeB.start);
+            chapterIndex = activeIdx;
+            const span = Math.max(1, activeEnd - activeStart);
             ratio = Math.min(
               1,
-              Math.max(0, (el.scrollTop - activeB.start) / span)
+              Math.max(0, (el.scrollTop - activeStart) / span)
             );
           }
         }
@@ -1502,7 +1783,11 @@ export const JapaneseNovelReaderModal: React.FC<
 
       setScrollPct(Math.round(clampedRatio * 100));
       setBookBarPct(Math.round(metrics.bookRatio * 100));
-      setPageInfo({ current: metrics.current, total: metrics.total });
+      setPageInfo((prev) =>
+        prev.current === metrics.current && prev.total === metrics.total
+          ? prev
+          : { current: metrics.current, total: metrics.total }
+      );
 
       if (updateLiveRefs) {
         const prevLiveChap = liveChapterRef.current;
@@ -1510,6 +1795,29 @@ export const JapaneseNovelReaderModal: React.FC<
         liveScrollRatioRef.current = clampedRatio;
 
         if (prevLiveChap !== clampedChap) {
+          if (
+            (prefsRef.current.textColorMode !== 'off' ||
+              prefsRef.current.wordUnderline) &&
+            scrollContainerRef.current &&
+            articleRef.current
+          ) {
+            const el = scrollContainerRef.current;
+            const sec = articleRef.current.querySelector<HTMLElement>(
+              `section[data-chapter-index="${clampedChap}"]`
+            );
+            if (sec) {
+              const vpRect = el.getBoundingClientRect();
+              const secRect = sec.getBoundingClientRect();
+              pendingTokenWindowAnchorRef.current = {
+                chapterIndex: clampedChap,
+                offset:
+                  prefsRef.current.writingMode === 'vertical' ||
+                  prefsRef.current.readingMode === 'paginated'
+                    ? secRect.left - vpRect.left
+                    : secRect.top - vpRect.top,
+              };
+            }
+          }
           setBook((prev) =>
             prev && prev.storageKey === curBook.storageKey
               ? {
@@ -1710,7 +2018,10 @@ export const JapaneseNovelReaderModal: React.FC<
         }
       } else {
         lastActivityAtRef.current = Date.now();
-        setIsUserIdle(false);
+        if (isUserIdleRef.current) {
+          isUserIdleRef.current = false;
+          notifyLiveStats();
+        }
       }
     };
     window.addEventListener('pagehide', onHideOrUnload);
@@ -1725,7 +2036,7 @@ export const JapaneseNovelReaderModal: React.FC<
       window.removeEventListener('beforeunload', onHideOrUnload);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, []);
+  }, [notifyLiveStats]);
 
   const handleCloseReader = useCallback(async () => {
     flushStatsRef.current();
@@ -2041,7 +2352,11 @@ export const JapaneseNovelReaderModal: React.FC<
       const m = computeScrollMetrics();
       setScrollPct(Math.round(targetRatio * 100));
       setBookBarPct(Math.round(m.bookRatio * 100));
-      setPageInfo({ current: m.current, total: m.total });
+      setPageInfo((prev) =>
+        prev.current === m.current && prev.total === m.total
+          ? prev
+          : { current: m.current, total: m.total }
+      );
     };
 
     raf1 = window.requestAnimationFrame(() => {
@@ -2096,7 +2411,11 @@ export const JapaneseNovelReaderModal: React.FC<
     const onResize = () => {
       if (!bookRef.current || prefsRef.current.readingMode === 'vn') return;
       const m = computeScrollMetrics();
-      setPageInfo({ current: m.current, total: m.total });
+      setPageInfo((prev) =>
+        prev.current === m.current && prev.total === m.total
+          ? prev
+          : { current: m.current, total: m.total }
+      );
       setBookBarPct(Math.round(m.bookRatio * 100));
     };
     window.addEventListener('resize', onResize);
@@ -2887,12 +3206,27 @@ export const JapaneseNovelReaderModal: React.FC<
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, []);
+
   const handleScroll = () => {
     if (!book || prefs.readingMode === 'vn' || restoringScrollRef.current) {
       return;
     }
     userInteractedSinceRestoreRef.current = true;
-    syncProgressFromViewport(true);
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      if (!restoringScrollRef.current) {
+        syncProgressFromViewport(true);
+      }
+    });
   };
 
   const handleScrubBookProgress = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -3153,18 +3487,30 @@ export const JapaneseNovelReaderModal: React.FC<
     sessionStartMsRef.current = Date.now();
     sessionActiveSecRef.current = 0;
     sessionCharsReadRef.current = 0;
+    speedSamplesRef.current = [];
+    isSessionPausedRef.current = false;
+    isUserIdleRef.current = false;
     committedCharsRef.current = 0;
     committedSecRef.current = 0;
     lastReadCharsSnapshotRef.current = null;
     lastActivityAtRef.current = Date.now();
-    setSessionActiveSec(0);
-    setSessionCharsRead(0);
-    setSpeedSamples([]);
-    setIsSessionPaused(false);
-    setIsUserIdle(false);
+    notifyLiveStats();
     setTimerResetToken((t) => t + 1);
     toast.success('Statistik kecepatan sesi direset!');
-  }, [flushStatsToStore]);
+  }, [flushStatsToStore, notifyLiveStats]);
+
+  const handleOpenStatsModal = useCallback(() => {
+    setShowStatsModal(true);
+    setShowSettings(false);
+    setShowToc(false);
+    setShowBacklog(false);
+    setShowAudioPanel(false);
+  }, []);
+
+  const handleToggleSessionPause = useCallback(() => {
+    isSessionPausedRef.current = !isSessionPausedRef.current;
+    notifyLiveStats();
+  }, [notifyLiveStats]);
 
   const handleLogTimerSession = useCallback(
     (mins: number) => {
@@ -3242,18 +3588,21 @@ export const JapaneseNovelReaderModal: React.FC<
     lastReadCharsSnapshotRef.current = curChars;
     if (delta > 0 && delta <= 3500) {
       sessionCharsReadRef.current += delta;
-      setSessionCharsRead(sessionCharsReadRef.current);
       lastActivityAtRef.current = Date.now();
-      setIsUserIdle(false);
+      isUserIdleRef.current = false;
+      notifyLiveStats();
     }
-  }, [readingProgressStats.readChars, book, loadingBook]);
+  }, [readingProgressStats.readChars, book, loadingBook, notifyLiveStats]);
 
   // Activity tracker + idle-aware 1s active stopwatch + rolling speed sample collector
   useEffect(() => {
     if (!book) return;
     const markActivity = () => {
       lastActivityAtRef.current = Date.now();
-      setIsUserIdle(false);
+      if (isUserIdleRef.current) {
+        isUserIdleRef.current = false;
+        notifyLiveStats();
+      }
     };
     window.addEventListener('pointerdown', markActivity, { passive: true });
     window.addEventListener('keydown', markActivity, { passive: true });
@@ -3267,33 +3616,39 @@ export const JapaneseNovelReaderModal: React.FC<
       const idleNow =
         !audioPlaybackActiveRef.current &&
         (hidden || Date.now() - lastActivityAtRef.current > 60_000);
-      setIsUserIdle((prev) => (prev === idleNow ? prev : idleNow));
+      if (isUserIdleRef.current !== idleNow) {
+        isUserIdleRef.current = idleNow;
+        notifyLiveStats();
+      }
       if (idleNow || isSessionPausedRef.current) return;
 
       const nextSec = sessionActiveSecRef.current + 1;
       sessionActiveSecRef.current = nextSec;
-      setSessionActiveSec(nextSec);
 
       if (nextSec % 15 === 0) {
         const curChars = sessionCharsReadRef.current;
         const avgCph = computeCharsPerHour(curChars, nextSec);
-        setSpeedSamples((prev) => {
-          const lookbackIdx = Math.max(0, prev.length - 4);
-          const refPt = prev[lookbackIdx];
-          const instantCph =
-            refPt && nextSec - refPt.elapsedSec >= 10
-              ? computeCharsPerHour(
-                  Math.max(0, curChars - refPt.totalChars),
-                  nextSec - refPt.elapsedSec
-                )
-              : avgCph;
-          const next = [
-            ...prev,
-            { elapsedSec: nextSec, totalChars: curChars, instantCph, avgCph },
-          ];
-          return next.length > 160 ? next.slice(next.length - 160) : next;
-        });
+        const prev = speedSamplesRef.current;
+        const lookbackIdx = Math.max(0, prev.length - 4);
+        const refPt = prev[lookbackIdx];
+        const instantCph =
+          refPt && nextSec - refPt.elapsedSec >= 10
+            ? computeCharsPerHour(
+                Math.max(0, curChars - refPt.totalChars),
+                nextSec - refPt.elapsedSec
+              )
+            : avgCph;
+        const nextSamples = [
+          ...prev,
+          { elapsedSec: nextSec, totalChars: curChars, instantCph, avgCph },
+        ];
+        speedSamplesRef.current =
+          nextSamples.length > 160
+            ? nextSamples.slice(nextSamples.length - 160)
+            : nextSamples;
       }
+
+      notifyLiveStats();
 
       if (nextSec % 20 === 0) {
         flushStatsRef.current();
@@ -3307,20 +3662,20 @@ export const JapaneseNovelReaderModal: React.FC<
       window.removeEventListener('touchstart', markActivity);
       window.clearInterval(intervalId);
     };
-  }, [book?.storageKey]);
+  }, [book?.storageKey, notifyLiveStats]);
 
-  const sessionCph = useMemo(
-    () => computeCharsPerHour(sessionCharsRead, sessionActiveSec),
-    [sessionCharsRead, sessionActiveSec]
+  const [audioTrackingState, setAudioTrackingState] =
+    useState<AudioTrackingStatusPayload | null>(null);
+  const [calibrateClickMode, setCalibrateClickMode] = useState(false);
+  const [spotSyncRequest, setSpotSyncRequest] = useState(0);
+  const [audioFocusMode, setAudioFocusMode] = useState(false);
+  const [audioFocusSource, setAudioFocusSource] = useState<'epub' | 'subtitle'>(
+    'epub'
   );
-
-  const rollingCph = useMemo(() => {
-    if (speedSamples.length === 0) return sessionCph;
-    const latest = speedSamples[speedSamples.length - 1];
-    return latest.instantCph > 0 ? latest.instantCph : sessionCph;
-  }, [speedSamples, sessionCph]);
-
-  const charsPerHour = sessionCph > 0 ? sessionCph : rollingCph;
+  const [audioFocusSourceManual, setAudioFocusSourceManual] = useState(false);
+  const [audioControlRequest, setAudioControlRequest] =
+    useState<AudioFocusControlRequest | null>(null);
+  const audioControlSeqRef = useRef(0);
 
   const annotatedBook = useMemo(() => {
     if (!book) {
@@ -3333,16 +3688,33 @@ export const JapaneseNovelReaderModal: React.FC<
   }, [book?.storageKey, book?.chapters]);
 
   const isWordMarkerActive = prefs.textColorMode !== 'off' || prefs.wordUnderline;
+  const shouldTokenizeBookChapters =
+    isWordMarkerActive && prefs.readingMode !== 'vn' && !audioFocusMode;
+  const activeChapterIndexForTokens = book?.currentChapter ?? 0;
 
   const displayChapters = useMemo(() => {
-    if (!isWordMarkerActive) {
-      return annotatedBook.annotatedChapters;
+    const chapters = annotatedBook.annotatedChapters;
+    if (!shouldTokenizeBookChapters || chapters.length === 0) {
+      return chapters;
     }
-    return annotatedBook.annotatedChapters.map((ch) => ({
-      ...ch,
-      html: annotateChapterHtmlWithTokens(ch.html),
-    }));
-  }, [annotatedBook.annotatedChapters, isWordMarkerActive]);
+    const winStart = Math.max(0, activeChapterIndexForTokens - 1);
+    const winEnd = Math.min(
+      chapters.length - 1,
+      activeChapterIndexForTokens + 1
+    );
+    return chapters.map((ch, idx) =>
+      idx >= winStart && idx <= winEnd
+        ? {
+            ...ch,
+            html: annotateChapterHtmlWithTokens(ch.html),
+          }
+        : ch
+    );
+  }, [
+    annotatedBook.annotatedChapters,
+    shouldTokenizeBookChapters,
+    activeChapterIndexForTokens,
+  ]);
 
   useEffect(() => {
     const refreshVocab = () => {
@@ -3366,19 +3738,6 @@ export const JapaneseNovelReaderModal: React.FC<
     window.addEventListener('mousedown', onPointerDown);
     return () => window.removeEventListener('mousedown', onPointerDown);
   }, [inspectedWord]);
-
-  const [audioTrackingState, setAudioTrackingState] =
-    useState<AudioTrackingStatusPayload | null>(null);
-  const [calibrateClickMode, setCalibrateClickMode] = useState(false);
-  const [spotSyncRequest, setSpotSyncRequest] = useState(0);
-  const [audioFocusMode, setAudioFocusMode] = useState(false);
-  const [audioFocusSource, setAudioFocusSource] = useState<'epub' | 'subtitle'>(
-    'epub'
-  );
-  const [audioFocusSourceManual, setAudioFocusSourceManual] = useState(false);
-  const [audioControlRequest, setAudioControlRequest] =
-    useState<AudioFocusControlRequest | null>(null);
-  const audioControlSeqRef = useRef(0);
 
   const sendAudioControl = useCallback(
     (action: AudioFocusControlRequest['action'], value?: number) => {
@@ -4391,12 +4750,14 @@ export const JapaneseNovelReaderModal: React.FC<
   ]);
 
   const displayVnParagraphs = useMemo(() => {
-    if (!isWordMarkerActive) return vnVisibleParagraphs;
+    if (!isWordMarkerActive || prefs.readingMode !== 'vn') {
+      return vnVisibleParagraphs;
+    }
     return vnVisibleParagraphs.map((p) => ({
       ...p,
       html: annotateChapterHtmlWithTokens(p.html),
     }));
-  }, [vnVisibleParagraphs, isWordMarkerActive]);
+  }, [vnVisibleParagraphs, isWordMarkerActive, prefs.readingMode]);
 
   const wordColorStyleVars = useMemo<React.CSSProperties>(
     () => buildWordMarkerCssVars(prefs) as React.CSSProperties,
@@ -4430,10 +4791,53 @@ export const JapaneseNovelReaderModal: React.FC<
     ]
   );
 
+  // Preserve visual scroll position when sliding tokenization window updates adjacent chapters
+  useLayoutEffect(() => {
+    const anchor = pendingTokenWindowAnchorRef.current;
+    pendingTokenWindowAnchorRef.current = null;
+    if (!anchor || restoringScrollRef.current) return;
+    const el = scrollContainerRef.current;
+    const article = articleRef.current;
+    if (!el || !article) return;
+    const sec = article.querySelector<HTMLElement>(
+      `section[data-chapter-index="${anchor.chapterIndex}"]`
+    );
+    if (!sec) return;
+    const vpRect = el.getBoundingClientRect();
+    const secRect = sec.getBoundingClientRect();
+    const isHScroll =
+      prefsRef.current.writingMode === 'vertical' ||
+      prefsRef.current.readingMode === 'paginated';
+    const newOffset = isHScroll
+      ? secRect.left - vpRect.left
+      : secRect.top - vpRect.top;
+    const delta = newOffset - anchor.offset;
+    if (Math.abs(delta) > 1 && Math.abs(delta) < 1600) {
+      if (isHScroll) {
+        if (prefsRef.current.readingMode === 'paginated' && prefsRef.current.writingMode === 'horizontal') {
+          const pageW = Math.max(
+            200,
+            pagedWidthPx || Math.floor(vpRect.width) || el.clientWidth
+          );
+          const stride = pageW + PAGE_GAP;
+          const snapped = Math.round((el.scrollLeft + delta) / stride) * stride;
+          el.scrollLeft = Math.max(0, snapped);
+        } else {
+          el.scrollLeft += delta;
+        }
+      } else {
+        el.scrollTop += delta;
+      }
+    }
+  }, [displayChapters, pagedWidthPx]);
+
+  const lastVocabVersionRef = useRef<number>(-1);
   useLayoutEffect(() => {
     if (!isWordMarkerActive) return;
-    syncVocabTokensInContainer(articleRef.current, vocabMap);
-    syncVocabTokensInContainer(focusArticleRef.current, vocabMap);
+    const forceAll = lastVocabVersionRef.current !== vocabVersion;
+    lastVocabVersionRef.current = vocabVersion;
+    syncVocabTokensInContainer(articleRef.current, vocabMap, forceAll);
+    syncVocabTokensInContainer(focusArticleRef.current, vocabMap, forceAll);
   }, [
     isWordMarkerActive,
     prefs.textColorMode,
@@ -4991,42 +5395,23 @@ export const JapaneseNovelReaderModal: React.FC<
                   </button>
 
                   {/* Isolated Live Timer & Save to Log */}
-                  <ReaderSessionTimerButton
+                  <ReaderLiveTimerBadge
                     active={Boolean(book)}
                     resetToken={timerResetToken}
-                    externalSec={sessionActiveSec}
-                    paused={isSessionPaused || isUserIdle}
+                    subscribe={subscribeLiveStats}
+                    getSnapshot={getLiveStatsSnapshot}
                     onLog={handleLogTimerSession}
                   />
 
                   {/* Live Reading Speed & Stats Trigger */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowStatsModal(true);
-                      setShowSettings(false);
-                      setShowToc(false);
-                      setShowBacklog(false);
-                      setShowAudioPanel(false);
-                    }}
-                    title="Statistik & Kecepatan Membaca (I)"
-                    className={`hidden sm:inline-flex p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold items-center gap-1 transition cursor-pointer ${
-                      showStatsModal
-                        ? 'bg-sky-500 text-slate-950 border-sky-400'
-                        : charsPerHour > 0
-                          ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
-                          : themeStyle.subtleBtn
-                    }`}
-                  >
-                    <Gauge className="w-3.5 h-3.5 shrink-0" />
-                    <span className="font-mono text-[11px]">
-                      {charsPerHour > 0
-                        ? charsPerHour >= 1000
-                          ? `${(charsPerHour / 1000).toFixed(1)}k/j`
-                          : `${charsPerHour}/j`
-                        : 'Stats'}
-                    </span>
-                  </button>
+                  <ReaderLiveSpeedTriggerButton
+                    variant="desktop"
+                    showStatsModal={showStatsModal}
+                    subtleBtnClass={themeStyle.subtleBtn}
+                    subscribe={subscribeLiveStats}
+                    getSnapshot={getLiveStatsSnapshot}
+                    onOpenStats={handleOpenStatsModal}
+                  />
 
                   {/* Desktop Bookmark */}
                   <button
@@ -5426,30 +5811,14 @@ export const JapaneseNovelReaderModal: React.FC<
                 <span>Audio/AI</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setShowStatsModal(true);
-                  setShowSettings(false);
-                  setShowToc(false);
-                  setShowBacklog(false);
-                  setShowAudioPanel(false);
-                }}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
-                  charsPerHour > 0
-                    ? 'bg-sky-500/20 border-sky-400/40 text-sky-300'
-                    : themeStyle.subtleBtn
-                }`}
-              >
-                <Gauge className="w-3 h-3" />
-                <span className="font-mono">
-                  {charsPerHour > 0
-                    ? charsPerHour >= 1000
-                      ? `${(charsPerHour / 1000).toFixed(1)}k/j`
-                      : `${charsPerHour}/j`
-                    : 'Stats'}
-                </span>
-              </button>
+              <ReaderLiveSpeedTriggerButton
+                variant="mobile"
+                showStatsModal={showStatsModal}
+                subtleBtnClass={themeStyle.subtleBtn}
+                subscribe={subscribeLiveStats}
+                getSnapshot={getLiveStatsSnapshot}
+                onOpenStats={handleOpenStatsModal}
+              />
 
               <button
                 type="button"
@@ -9020,17 +9389,11 @@ export const JapaneseNovelReaderModal: React.FC<
                 <span>•</span>
                 <span>{readingProgressStats.bookPct}%</span>
               </button>
-              {charsPerHour > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowStatsModal(true)}
-                  title="Klik untuk buka Statistik & Grafik Kecepatan Membaca (I)"
-                  className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-white/10 text-sky-400 font-bold transition cursor-pointer shrink-0"
-                >
-                  <span>•</span>
-                  <span>~{charsPerHour.toLocaleString('id-ID')} huruf/jam</span>
-                </button>
-              )}
+              <ReaderLiveFooterSpeedButton
+                subscribe={subscribeLiveStats}
+                getSnapshot={getLiveStatsSnapshot}
+                onOpenStats={handleOpenStatsModal}
+              />
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
@@ -9058,63 +9421,41 @@ export const JapaneseNovelReaderModal: React.FC<
 
       {/* OPTIONAL FLOATING MINI READING SPEED HUD */}
       {prefs.showSpeedHud && book && !audioFocusMode && !showStatsModal && (
-        <button
-          type="button"
-          onClick={() => setShowStatsModal(true)}
-          title="Klik untuk buka Statistik Lengkap Membaca (I)"
-          className={`fixed left-3 z-[104] px-2.5 py-1 rounded-xl border backdrop-blur-md shadow-lg text-[10px] font-mono font-bold inline-flex items-center gap-2 transition hover:scale-[1.02] cursor-pointer ${
-            hideChrome
-              ? 'bottom-[max(0.45rem,env(safe-area-inset-bottom))]'
-              : prefs.readingMode === 'vn'
-                ? 'bottom-16'
-                : 'bottom-12'
-          } ${themeStyle.panel}`}
-        >
-          <Gauge className="w-3 h-3 text-sky-400 shrink-0" />
-          <span className="text-sky-300">
-            {charsPerHour > 0
-              ? `${charsPerHour.toLocaleString('id-ID')}/j`
-              : 'Mengukur...'}
-          </span>
-          <span className="opacity-65">+{sessionCharsRead.toLocaleString('id-ID')}</span>
-          <span className="opacity-65">{formatStopwatchClock(sessionActiveSec)}</span>
-          {charsPerHour >= 100 && (
-            <span className="hidden sm:inline text-violet-300">
-              •{' '}
-              {formatEstimatedRemaining(
-                Math.max(0, book.totalChars - readingProgressStats.readChars),
-                charsPerHour
-              )}
-            </span>
+        <ReaderLiveFloatingSpeedHud
+          remainingBookChars={Math.max(
+            0,
+            book.totalChars - readingProgressStats.readChars
           )}
-        </button>
+          hideChrome={hideChrome}
+          readingMode={prefs.readingMode}
+          panelClassName={themeStyle.panel}
+          subscribe={subscribeLiveStats}
+          getSnapshot={getLiveStatsSnapshot}
+          onOpenStats={handleOpenStatsModal}
+        />
       )}
 
       {/* READING STATISTICS & SPEED MODAL */}
-      <ReaderStatsModal
-        open={showStatsModal}
-        onClose={() => setShowStatsModal(false)}
-        book={book}
-        readCharsInBook={readingProgressStats.readChars}
-        chapterRemainingChars={readingProgressStats.chapterRemainingChars}
-        bookPct={readingProgressStats.bookPct}
-        sessionCharsRead={sessionCharsRead}
-        sessionActiveSec={sessionActiveSec}
-        sessionCph={sessionCph}
-        rollingCph={rollingCph}
-        speedSamples={speedSamples}
-        isPaused={isSessionPaused}
-        isIdle={isUserIdle}
-        showSpeedHud={prefs.showSpeedHud}
-        onToggleShowSpeedHud={() =>
-          updatePrefs({ showSpeedHud: !prefs.showSpeedHud })
-        }
-        onTogglePause={() => setIsSessionPaused((p) => !p)}
-        onResetSession={handleResetSessionStats}
-        onLogSessionToTracker={(mins) => handleLogTimerSession(mins)}
-        onJumpChapter={(chIdx) => handleSwitchChapter(chIdx)}
-        themeStyle={themeStyle}
-      />
+      {showStatsModal && (
+        <ReaderStatsModalLiveHost
+          onClose={() => setShowStatsModal(false)}
+          book={book}
+          readCharsInBook={readingProgressStats.readChars}
+          chapterRemainingChars={readingProgressStats.chapterRemainingChars}
+          bookPct={readingProgressStats.bookPct}
+          showSpeedHud={prefs.showSpeedHud}
+          onToggleShowSpeedHud={() =>
+            updatePrefs({ showSpeedHud: !prefs.showSpeedHud })
+          }
+          onTogglePause={handleToggleSessionPause}
+          onResetSession={handleResetSessionStats}
+          onLogSessionToTracker={(mins) => handleLogTimerSession(mins)}
+          onJumpChapter={(chIdx) => handleSwitchChapter(chIdx)}
+          themeStyle={themeStyle}
+          subscribe={subscribeLiveStats}
+          getSnapshot={getLiveStatsSnapshot}
+        />
+      )}
     </div>,
     document.body
   );

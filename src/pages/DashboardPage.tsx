@@ -465,11 +465,16 @@ export const DashboardPage: React.FC = () => {
     [user, companionSettings.url]
   );
 
+  const companionOnlineRef = useRef(false);
+  const activeTabRef = useRef<DashboardTab>(activeTab);
+  activeTabRef.current = activeTab;
+
   const pollCompanion = useCallback(async () => {
     if (isPollingCompanionRef.current) return;
     isPollingCompanionRef.current = true;
     try {
       const status = await fetchCompanionStatus(companionSettings.url);
+      companionOnlineRef.current = Boolean(status?.ok);
       setCompanionStatus(status);
       if (
         status?.ok &&
@@ -489,7 +494,10 @@ export const DashboardPage: React.FC = () => {
           await importPendingSessions(status.pending, false, null);
         }
         const updated = await fetchCompanionStatus(companionSettings.url);
-        if (updated) setCompanionStatus(updated);
+        if (updated) {
+          companionOnlineRef.current = Boolean(updated.ok);
+          setCompanionStatus(updated);
+        }
       }
     } finally {
       isPollingCompanionRef.current = false;
@@ -498,11 +506,44 @@ export const DashboardPage: React.FC = () => {
 
   useEffect(() => {
     if (!user) return;
-    void pollCompanion();
-    const timer = setInterval(() => {
-      void pollCompanion();
-    }, 2500);
-    return () => clearInterval(timer);
+    let active = true;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+
+    const getPollIntervalMs = () => {
+      if (companionOnlineRef.current) return 2500;
+      return activeTabRef.current === 'devices' ? 4000 : 15000;
+    };
+
+    const scheduleNext = () => {
+      if (!active) return;
+      timerId = setTimeout(async () => {
+        if (!active) return;
+        const hidden =
+          typeof document !== 'undefined' &&
+          document.visibilityState !== 'visible';
+        if (!hidden) {
+          await pollCompanion();
+        }
+        scheduleNext();
+      }, getPollIntervalMs());
+    };
+
+    void pollCompanion().finally(() => {
+      scheduleNext();
+    });
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void pollCompanion();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      active = false;
+      if (timerId !== null) clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, [user, pollCompanion]);
 
   // Global keyboard shortcuts (Ctrl+K, /, ?, N, 1..8, Esc)

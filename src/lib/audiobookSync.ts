@@ -380,6 +380,25 @@ function extractCleanSpeakAndReadingText(el: Element): {
   charCount: number;
   speechWeight: number;
 } {
+  const hasRubyOrIgnored =
+    el.firstElementChild !== null &&
+    el.querySelector('ruby, rt, rp, script, style') !== null;
+
+  if (!hasRubyOrIgnored) {
+    const raw = el.textContent ?? '';
+    const charCount = raw.replace(/\s+/g, '').length;
+    if (charCount === 0) {
+      return { text: '', readingText: '', charCount: 0, speechWeight: 0 };
+    }
+    const text = raw.replace(/\s+/g, ' ').trim();
+    const readingText = katakanaToHiragana(raw).replace(/\s+/g, ' ').trim();
+    let speechWeight = countMoraWeight(raw) + 3.0;
+    if (text.startsWith('「') || text.startsWith('『')) {
+      speechWeight += 1.5;
+    }
+    return { text, readingText, charCount, speechWeight };
+  }
+
   const surfaceClone = el.cloneNode(true) as Element;
   surfaceClone.querySelectorAll('rt, rp, script, style').forEach((n) => n.remove());
   const raw = surfaceClone.textContent ?? '';

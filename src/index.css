@@ -212,7 +212,7 @@
   background-repeat: no-repeat;
   transform: translate3d(0, 0, 0);
   -webkit-transform: translate3d(0, 0, 0);
-  will-change: filter, opacity;
+  contain: strict;
 }
 
 html[data-bg-preset="sakura-mist"] .app-bg-canvas::before {
@@ -585,8 +585,6 @@ html[data-theme="dark"] :is(#root, [data-mobile-bottom-nav="true"], [data-mobile
 html[data-theme="dark"] :is(#root, [data-mobile-bottom-nav="true"], [data-mobile-drawer="true"]) .bg-slate-100\/90:not(.jp-color-swatch),
 html[data-theme="dark"] :is(#root, [data-mobile-bottom-nav="true"], [data-mobile-drawer="true"]) .bg-slate-200:not(.jp-color-swatch) {
   background-color: rgba(var(--app-inner-rgb, 20, 31, 47), var(--app-inner-alpha, 0.60)) !important;
-  backdrop-filter: blur(var(--app-glass-blur-sm, 12px));
-  -webkit-backdrop-filter: blur(var(--app-glass-blur-sm, 12px));
   color: var(--app-ink-primary, #e6edf6) !important;
 }
 
@@ -1328,7 +1326,6 @@ html[data-custom-text="true"] :is(#root, [data-mobile-bottom-nav="true"], [data-
 .jp-tok {
   color: inherit;
   border-radius: 0.22em;
-  transition: color 0.14s ease, background-color 0.14s ease;
 }
 
 .jp-novel-reader-content[data-furigana="show"][data-text-color-mode]:not([data-text-color-mode="off"]) .jp-tok rt,
@@ -1366,10 +1363,6 @@ html[data-custom-text="true"] :is(#root, [data-mobile-bottom-nav="true"], [data-
   border-block-end-color: transparent;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-  transition:
-    color 0.14s ease,
-    background-color 0.14s ease,
-    border-color 0.14s ease;
 }
 
 .jp-novel-reader-content[data-word-underline="true"] .jp-tok[data-jp-status="new"] {
@@ -1411,6 +1404,11 @@ html[data-custom-text="true"] :is(#root, [data-mobile-bottom-nav="true"], [data-
   --jp-paper-fiber-alt: rgba(130, 96, 54, 0.03);
   --jp-paper-vignette: rgba(84, 58, 28, 0.13);
   --jp-paper-spine: rgba(72, 48, 22, 0.11);
+  contain: layout paint style;
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .jp-reader-paper-overlay[data-paper-tone="dark"] {
@@ -1423,18 +1421,10 @@ html[data-custom-text="true"] :is(#root, [data-mobile-bottom-nav="true"], [data-
 .jp-novel-paper-washi {
   background-image:
     radial-gradient(ellipse at center, transparent 54%, var(--jp-paper-vignette) 100%),
-    repeating-linear-gradient(
-      14deg,
-      transparent 0 11px,
-      var(--jp-paper-fiber) 11px 12px,
-      transparent 12px 26px
-    ),
-    repeating-linear-gradient(
-      -76deg,
-      transparent 0 15px,
-      var(--jp-paper-fiber-alt) 15px 16px,
-      transparent 16px 34px
-    );
+    linear-gradient(90deg, var(--jp-paper-fiber) 1px, transparent 1px),
+    linear-gradient(0deg, var(--jp-paper-fiber-alt) 1px, transparent 1px);
+  background-size: 100% 100%, 28px 28px, 34px 34px;
+  background-position: 0 0, 0 0, 12px 14px;
 }
 
 .jp-novel-paper-bunkobon {
@@ -1448,12 +1438,8 @@ html[data-custom-text="true"] :is(#root, [data-mobile-bottom-nav="true"], [data-
       var(--jp-paper-vignette) 100%
     ),
     radial-gradient(ellipse at center, transparent 60%, var(--jp-paper-vignette) 100%),
-    repeating-linear-gradient(
-      0deg,
-      transparent 0 2px,
-      var(--jp-paper-fiber-alt) 2px 3px,
-      transparent 3px 7px
-    );
+    linear-gradient(0deg, var(--jp-paper-fiber-alt) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 7px;
 }
 
 .jp-novel-paper-bunkobon[data-writing-mode="vertical"] {
@@ -1466,12 +1452,8 @@ html[data-custom-text="true"] :is(#root, [data-mobile-bottom-nav="true"], [data-
       var(--jp-paper-spine) 100%
     ),
     radial-gradient(ellipse at center, transparent 60%, var(--jp-paper-vignette) 100%),
-    repeating-linear-gradient(
-      90deg,
-      transparent 0 2px,
-      var(--jp-paper-fiber-alt) 2px 3px,
-      transparent 3px 7px
-    );
+    linear-gradient(90deg, var(--jp-paper-fiber-alt) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 7px 100%;
 }
 
 .jp-novel-paper-warm-grain {
