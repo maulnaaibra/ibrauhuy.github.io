@@ -78,6 +78,92 @@ export type ReaderBgMediaKind =
   | 'video'
   | 'youtube'
   | 'local-video';
+export type ReaderNovelTexture = 'none' | 'washi' | 'bunkobon' | 'warm-grain';
+
+export interface NovelBackgroundPreset {
+  id: string;
+  label: string;
+  desc: string;
+  bg: string;
+  text: string;
+  texture: ReaderNovelTexture;
+  dark: boolean;
+}
+
+export const NOVEL_BACKGROUND_PRESETS: NovelBackgroundPreset[] = [
+  {
+    id: 'bunkobon-ivory',
+    label: 'Bunkobon Gading',
+    desc: 'Kertas novel Jepang klasik',
+    bg: '#f6f0e2',
+    text: '#2c2419',
+    texture: 'bunkobon',
+    dark: false,
+  },
+  {
+    id: 'washi-cream',
+    label: 'Washi Hangat',
+    desc: 'Serat kertas lembut di mata',
+    bg: '#efe4cc',
+    text: '#352919',
+    texture: 'washi',
+    dark: false,
+  },
+  {
+    id: 'kindle-paper',
+    label: 'E-Ink Paper',
+    desc: 'Kertas abu lembut anti-silau',
+    bg: '#eeede8',
+    text: '#1d2023',
+    texture: 'warm-grain',
+    dark: false,
+  },
+  {
+    id: 'matcha-novel',
+    label: 'Matcha Novel',
+    desc: 'Kertas hijau teh tenang',
+    bg: '#e5ede4',
+    text: '#1d2b22',
+    texture: 'washi',
+    dark: false,
+  },
+  {
+    id: 'sakura-paper',
+    label: 'Sakura Pagi',
+    desc: 'Nuansa novel roman lembut',
+    bg: '#f7ecee',
+    text: '#351f26',
+    texture: 'washi',
+    dark: false,
+  },
+  {
+    id: 'midnight-novel',
+    label: 'Novel Malam',
+    desc: 'Arang hangat hemat mata',
+    bg: '#1c1e22',
+    text: '#e0dcd2',
+    texture: 'warm-grain',
+    dark: true,
+  },
+  {
+    id: 'sumi-ink',
+    label: 'Tinta Sumi',
+    desc: 'Kertas malam bayang buku',
+    bg: '#15191e',
+    text: '#dce3eb',
+    texture: 'bunkobon',
+    dark: true,
+  },
+  {
+    id: 'espresso-night',
+    label: 'Kopi Malam',
+    desc: 'Sepia gelap baca malam',
+    bg: '#221c17',
+    text: '#e6dcc9',
+    texture: 'washi',
+    dark: true,
+  },
+];
 export type ReaderTextColorMode = 'off' | 'vocab' | 'pos' | 'pitch';
 export type ReaderWordClickAction = 'popover' | 'cycle' | 'off';
 export type ReaderUnderlineStyle = 'solid' | 'dotted' | 'dashed' | 'none';
@@ -260,6 +346,9 @@ export interface ReaderPreferences {
   vnDisplayStyle: VnDisplayStyle;
   bgMode: ReaderBgMode;
   bgImageUrl: string;
+  customBgColor: string;
+  customTextColor: string;
+  novelTexture: ReaderNovelTexture;
   bgBlur: number;
   bgOpacity: number;
   bgPanelOpacity: number;
@@ -304,6 +393,9 @@ export const DEFAULT_READER_PREFS: ReaderPreferences = {
   vnDisplayStyle: 'card',
   bgMode: 'none',
   bgImageUrl: '',
+  customBgColor: '',
+  customTextColor: '',
+  novelTexture: 'none',
   bgBlur: 4,
   bgOpacity: 45,
   bgPanelOpacity: 72,
@@ -354,6 +446,86 @@ function sanitizeUnderlineRule(
       : fallback.style;
   const color = sanitizeReaderColorHex(r.color, fallback.color) || fallback.color;
   return { style, color };
+}
+
+function parseHexChannels(hex: string): [number, number, number] | null {
+  if (!HEX_COLOR_RE.test(hex)) return null;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return [r, g, b];
+}
+
+export function isHexColorDark(hex: string): boolean {
+  const ch = parseHexChannels(hex);
+  if (!ch) return true;
+  const lum = 0.299 * ch[0] + 0.587 * ch[1] + 0.114 * ch[2];
+  return lum < 142;
+}
+
+export function hexToRgbTuple(hex: string, fallback = '246, 240, 226'): string {
+  const ch = parseHexChannels(hex);
+  return ch ? `${ch[0]}, ${ch[1]}, ${ch[2]}` : fallback;
+}
+
+export function shiftHexLuminance(hex: string, delta: number): string {
+  const ch = parseHexChannels(hex);
+  if (!ch) return hex;
+  const clampByte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  const toHex = (v: number) => clampByte(v).toString(16).padStart(2, '0');
+  return `#${toHex(ch[0] + delta)}${toHex(ch[1] + delta)}${toHex(ch[2] + delta)}`;
+}
+
+export interface ResolvedCustomReaderPalette {
+  hasCustomBg: boolean;
+  hasCustomText: boolean;
+  bgHex: string;
+  textHex: string;
+  isDark: boolean;
+  rgb: string;
+  cardBgHex: string;
+  cardRgb: string;
+  borderColor: string;
+}
+
+export function resolveCustomReaderPalette(
+  customBgColor: string,
+  customTextColor: string,
+  theme: ReaderPreferences['theme']
+): ResolvedCustomReaderPalette {
+  const cleanBg = HEX_COLOR_RE.test(customBgColor)
+    ? customBgColor.toLowerCase()
+    : '';
+  const cleanText = HEX_COLOR_RE.test(customTextColor)
+    ? customTextColor.toLowerCase()
+    : '';
+  const themeIsDark =
+    theme === 'slate' ||
+    theme === 'navy' ||
+    theme === 'charcoal' ||
+    theme === 'amoled';
+
+  const isDark = cleanBg ? isHexColorDark(cleanBg) : themeIsDark;
+  const fallbackText = isDark ? '#e6e8ea' : '#261f16';
+  const textHex = cleanText || fallbackText;
+  const cardBgHex = cleanBg
+    ? shiftHexLuminance(cleanBg, isDark ? 8 : 6)
+    : '';
+  const borderColor = isDark
+    ? 'rgba(255, 255, 255, 0.14)'
+    : 'rgba(116, 92, 58, 0.24)';
+
+  return {
+    hasCustomBg: Boolean(cleanBg),
+    hasCustomText: Boolean(cleanText),
+    bgHex: cleanBg,
+    textHex,
+    isDark,
+    rgb: cleanBg ? hexToRgbTuple(cleanBg) : '35, 39, 41',
+    cardBgHex,
+    cardRgb: cardBgHex ? hexToRgbTuple(cardBgHex) : '39, 43, 46',
+    borderColor,
+  };
 }
 
 const UNDERLINE_STATUS_KEYS: Array<keyof VocabUnderlinePalette> = [
@@ -519,6 +691,20 @@ export function loadReaderPrefs(): ReaderPreferences {
           : 'none';
       const bgImageUrl =
         typeof parsed.bgImageUrl === 'string' ? parsed.bgImageUrl : '';
+      const customBgColor = sanitizeReaderColorHex(
+        parsed.customBgColor,
+        DEFAULT_READER_PREFS.customBgColor
+      );
+      const customTextColor = sanitizeReaderColorHex(
+        parsed.customTextColor,
+        DEFAULT_READER_PREFS.customTextColor
+      );
+      const novelTexture: ReaderNovelTexture =
+        parsed.novelTexture === 'washi' ||
+        parsed.novelTexture === 'bunkobon' ||
+        parsed.novelTexture === 'warm-grain'
+          ? parsed.novelTexture
+          : 'none';
       const bgBlur =
         typeof parsed.bgBlur === 'number' && Number.isFinite(parsed.bgBlur)
           ? Math.min(28, Math.max(0, Math.round(parsed.bgBlur)))
@@ -710,6 +896,9 @@ export function loadReaderPrefs(): ReaderPreferences {
         vnDisplayStyle,
         bgMode,
         bgImageUrl,
+        customBgColor,
+        customTextColor,
+        novelTexture,
         bgBlur,
         bgOpacity,
         bgPanelOpacity,

@@ -89,6 +89,7 @@ import {
   parseReaderBackgroundMedia,
   READER_BG_VIDEO_SENTINEL,
   requestPersistentLibraryStorage,
+  resolveCustomReaderPalette,
   resolveYatsuUrl,
   saveNovelProgressSync,
   saveReaderBgVideoBlob,
@@ -144,6 +145,7 @@ import {
   type AudioTrackingStatusPayload,
 } from './ReaderAudiobookDock';
 import { ReaderWordColorPanel } from './ReaderWordColorPanel';
+import { ReaderCustomBgPanel } from './ReaderCustomBgPanel';
 import {
   ReaderBgSlideshowPanel,
   type HydratedReaderBgSlide,
@@ -304,6 +306,18 @@ const READER_THEME_STYLES: Record<
     cardBorder: 'rgba(148, 163, 184, 0.35)',
     accentText: 'text-sky-600',
   },
+};
+
+const READER_THEME_FALLBACK_HEX: Record<
+  ReaderPreferences['theme'],
+  { bg: string; text: string }
+> = {
+  slate: { bg: '#232729', text: '#d8dcdc' },
+  navy: { bg: '#0b121c', text: '#eef4fb' },
+  charcoal: { bg: '#171717', text: '#e5e5e5' },
+  amoled: { bg: '#000000', text: '#e5e7eb' },
+  sepia: { bg: '#f4ecd8', text: '#3b2f1e' },
+  light: { bg: '#ffffff', text: '#0f172a' },
 };
 
 const READER_SHORTCUTS: Array<{ keys: string[]; desc: string }> = [
@@ -4224,36 +4238,70 @@ export const JapaneseNovelReaderModal: React.FC<
         ? '62%'
         : '50%';
 
+  const customPalette = useMemo(
+    () =>
+      resolveCustomReaderPalette(
+        prefs.customBgColor,
+        prefs.customTextColor,
+        prefs.theme
+      ),
+    [prefs.customBgColor, prefs.customTextColor, prefs.theme]
+  );
+
+  const novelPaperTextureClass =
+    prefs.novelTexture === 'washi'
+      ? 'jp-reader-paper-overlay jp-novel-paper-washi'
+      : prefs.novelTexture === 'bunkobon'
+        ? 'jp-reader-paper-overlay jp-novel-paper-bunkobon'
+        : prefs.novelTexture === 'warm-grain'
+          ? 'jp-reader-paper-overlay jp-novel-paper-warm-grain'
+          : '';
+
+  const activeSurfaceRgb = customPalette.hasCustomBg
+    ? customPalette.rgb
+    : themeStyle.surfaceRgb;
+  const activeCardRgb = customPalette.hasCustomBg
+    ? customPalette.cardRgb
+    : themeStyle.cardRgb;
+  const activeCardBorder = customPalette.hasCustomBg
+    ? customPalette.borderColor
+    : themeStyle.cardBorder;
+  const activeCustomTextStyle: React.CSSProperties | undefined =
+    customPalette.hasCustomText || customPalette.hasCustomBg
+      ? { color: customPalette.textHex }
+      : undefined;
+
   const articleGlassStyle: React.CSSProperties = useMemo(() => {
-    const isDarkTheme =
-      prefs.theme === 'slate' ||
-      prefs.theme === 'navy' ||
-      prefs.theme === 'charcoal' ||
-      prefs.theme === 'amoled';
+    const isDarkTheme = customPalette.isDark;
     if (prefs.cleanMode) {
       return {
         backgroundColor: 'transparent',
         border: 'none',
         borderRadius: 0,
+        ...(activeCustomTextStyle ?? {}),
         textShadow:
           hasActiveBg && prefs.bgPanelOpacity <= 0 && isDarkTheme
             ? '0 1px 10px rgba(0, 0, 0, 0.85)'
             : 'none',
       };
     }
-    if (!hasActiveBg) return {};
+    if (!hasActiveBg) {
+      return activeCustomTextStyle ?? {};
+    }
     if (prefs.bgPanelOpacity > 0) {
       const glassBlur = isVideoBg ? 'none' : 'blur(8px)';
       return {
-        backgroundColor: `rgba(${themeStyle.surfaceRgb}, ${(prefs.bgPanelOpacity / 100).toFixed(2)})`,
+        backgroundColor: `rgba(${activeSurfaceRgb}, ${(prefs.bgPanelOpacity / 100).toFixed(2)})`,
         backdropFilter: glassBlur,
         WebkitBackdropFilter: glassBlur,
-        border: `1px solid ${themeStyle.cardBorder}`,
+        border: `1px solid ${activeCardBorder}`,
         borderRadius: '1.25rem',
+        ...(activeCustomTextStyle ?? {}),
       };
     }
     return {
       backgroundColor: 'transparent',
+      ...(activeCustomTextStyle ?? {}),
       textShadow: isDarkTheme ? '0 1px 10px rgba(0, 0, 0, 0.85)' : 'none',
     };
   }, [
@@ -4261,17 +4309,14 @@ export const JapaneseNovelReaderModal: React.FC<
     isVideoBg,
     prefs.cleanMode,
     prefs.bgPanelOpacity,
-    prefs.theme,
-    themeStyle.surfaceRgb,
-    themeStyle.cardBorder,
+    customPalette.isDark,
+    activeSurfaceRgb,
+    activeCardBorder,
+    activeCustomTextStyle,
   ]);
 
   const vnCardStyle: React.CSSProperties | undefined = useMemo(() => {
-    const isDarkTheme =
-      prefs.theme === 'slate' ||
-      prefs.theme === 'navy' ||
-      prefs.theme === 'charcoal' ||
-      prefs.theme === 'amoled';
+    const isDarkTheme = customPalette.isDark;
     if (prefs.cleanMode) {
       return {
         backgroundColor: 'transparent',
@@ -4279,20 +4324,34 @@ export const JapaneseNovelReaderModal: React.FC<
         WebkitBackdropFilter: 'none',
         borderColor: 'transparent',
         boxShadow: 'none',
+        ...(activeCustomTextStyle ?? {}),
         textShadow:
           hasActiveBg && prefs.bgPanelOpacity <= 0 && isDarkTheme
             ? '0 1px 10px rgba(0, 0, 0, 0.85)'
             : 'none',
       };
     }
-    if (!hasActiveBg) return undefined;
+    if (!hasActiveBg) {
+      if (customPalette.hasCustomBg) {
+        return {
+          backgroundColor: customPalette.cardBgHex,
+          borderColor: customPalette.borderColor,
+          boxShadow: isDarkTheme
+            ? '0 22px 54px -16px rgba(0, 0, 0, 0.72)'
+            : '0 18px 42px -14px rgba(84, 58, 28, 0.16)',
+          ...(activeCustomTextStyle ?? {}),
+        };
+      }
+      return activeCustomTextStyle;
+    }
     if (prefs.bgPanelOpacity > 0) {
       const glassBlur = isVideoBg ? 'none' : 'blur(8px)';
       return {
-        backgroundColor: `rgba(${themeStyle.cardRgb}, ${(prefs.bgPanelOpacity / 100).toFixed(2)})`,
+        backgroundColor: `rgba(${activeCardRgb}, ${(prefs.bgPanelOpacity / 100).toFixed(2)})`,
         backdropFilter: glassBlur,
         WebkitBackdropFilter: glassBlur,
-        borderColor: themeStyle.cardBorder,
+        borderColor: activeCardBorder,
+        ...(activeCustomTextStyle ?? {}),
       };
     }
     return {
@@ -4301,6 +4360,7 @@ export const JapaneseNovelReaderModal: React.FC<
       WebkitBackdropFilter: 'none',
       borderColor: 'transparent',
       boxShadow: 'none',
+      ...(activeCustomTextStyle ?? {}),
       textShadow: isDarkTheme ? '0 1px 10px rgba(0, 0, 0, 0.85)' : 'none',
     };
   }, [
@@ -4308,9 +4368,13 @@ export const JapaneseNovelReaderModal: React.FC<
     isVideoBg,
     prefs.cleanMode,
     prefs.bgPanelOpacity,
-    prefs.theme,
-    themeStyle.cardRgb,
-    themeStyle.cardBorder,
+    customPalette.isDark,
+    customPalette.hasCustomBg,
+    customPalette.cardBgHex,
+    customPalette.borderColor,
+    activeCardRgb,
+    activeCardBorder,
+    activeCustomTextStyle,
   ]);
 
   const vnVisibleParagraphs = useMemo(() => {
@@ -4484,6 +4548,10 @@ export const JapaneseNovelReaderModal: React.FC<
       ref={readerRootRef}
       data-novel-reader="true"
       className={`fixed inset-0 z-[100] w-screen h-[100dvh] flex flex-col overflow-hidden ${themeStyle.shell}`}
+      style={{
+        ...(customPalette.hasCustomBg ? { backgroundColor: customPalette.bgHex } : {}),
+        ...(activeCustomTextStyle ?? {}),
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         setDraggingOver(true);
@@ -4629,8 +4697,18 @@ export const JapaneseNovelReaderModal: React.FC<
           aria-hidden="true"
           className="absolute inset-0 z-0 pointer-events-none transition-colors duration-200"
           style={{
-            backgroundColor: `rgba(${themeStyle.surfaceRgb}, ${(prefs.bgPanelOpacity / 100).toFixed(2)})`,
+            backgroundColor: `rgba(${activeSurfaceRgb}, ${(prefs.bgPanelOpacity / 100).toFixed(2)})`,
           }}
+        />
+      )}
+
+      {/* Novel Paper & Book Texture Overlay Layer */}
+      {prefs.novelTexture !== 'none' && (
+        <div
+          aria-hidden="true"
+          data-paper-tone={customPalette.isDark ? 'dark' : 'light'}
+          data-writing-mode={prefs.writingMode}
+          className={`absolute inset-0 z-[1] pointer-events-none select-none ${novelPaperTextureClass}`}
         />
       )}
 
@@ -6292,9 +6370,23 @@ export const JapaneseNovelReaderModal: React.FC<
 
                   {/* Theme Colors */}
                   <div className="space-y-1.5">
-                    <span className={`block text-[11px] font-bold ${themeStyle.mutedText}`}>
-                      Tema Warna Baca
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-[11px] font-bold ${themeStyle.mutedText}`}>
+                        Tema Warna Baca
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (prefs.bgMode !== 'none') {
+                            updatePrefs({ bgMode: 'none' });
+                          }
+                          setSettingsTab('background');
+                        }}
+                        className="text-[10px] font-bold text-sky-400 hover:underline cursor-pointer"
+                      >
+                        Atur Warna Sendiri / Novel →
+                      </button>
+                    </div>
                     <div className="grid grid-cols-3 gap-1.5">
                       {(
                         [
@@ -6309,9 +6401,15 @@ export const JapaneseNovelReaderModal: React.FC<
                         <button
                           key={th.id}
                           type="button"
-                          onClick={() => updatePrefs({ theme: th.id })}
+                          onClick={() =>
+                            updatePrefs({
+                              theme: th.id,
+                              customBgColor: '',
+                              customTextColor: '',
+                            })
+                          }
                           className={`px-2 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
-                            prefs.theme === th.id
+                            prefs.theme === th.id && !customPalette.hasCustomBg
                               ? 'bg-sky-500 text-slate-950 border-sky-400'
                               : themeStyle.subtleBtn
                           }`}
@@ -6539,9 +6637,9 @@ export const JapaneseNovelReaderModal: React.FC<
                     <div className="grid grid-cols-4 gap-1">
                       {(
                         [
-                          { id: 'none', label: 'Polos' },
+                          { id: 'none', label: 'Warna/Novel' },
                           { id: 'app', label: 'Web' },
-                          { id: 'custom', label: 'Kustom' },
+                          { id: 'custom', label: 'Media' },
                           { id: 'slideshow', label: 'Slideshow' },
                         ] as Array<{ id: ReaderBgMode; label: string }>
                       ).map((src) => (
@@ -6561,15 +6659,23 @@ export const JapaneseNovelReaderModal: React.FC<
                     </div>
                     {prefs.bgMode === 'app' && !appWallpaperUrl.trim() && (
                       <p className={`text-[11px] leading-snug ${themeStyle.mutedText}`}>
-                        Wallpaper web belum dipasang. Unggah gambar di bawah untuk
-                        background khusus reader ini.
+                        Wallpaper web belum dipasang. Unggah gambar di bawah atau
+                        pilih warna/novel.
                       </p>
                     )}
                   </div>
 
                   {/* Live Mini Preview Strip */}
                   <div
-                    className={`relative h-20 rounded-xl overflow-hidden border border-current/15 ${themeStyle.articleBg}`}
+                    className={`relative h-20 rounded-xl overflow-hidden border border-current/15 ${
+                      customPalette.hasCustomBg ? '' : themeStyle.articleBg
+                    }`}
+                    style={{
+                      ...(customPalette.hasCustomBg
+                        ? { backgroundColor: customPalette.bgHex }
+                        : {}),
+                      ...(activeCustomTextStyle ?? {}),
+                    }}
                   >
                     {bgMedia.kind === 'youtube' && bgMedia.youtubeId ? (
                       <div
@@ -6606,20 +6712,30 @@ export const JapaneseNovelReaderModal: React.FC<
                         }}
                       />
                     ) : null}
+                    {prefs.novelTexture !== 'none' && (
+                      <div
+                        aria-hidden="true"
+                        data-paper-tone={customPalette.isDark ? 'dark' : 'light'}
+                        data-writing-mode={prefs.writingMode}
+                        className={`absolute inset-0 pointer-events-none ${novelPaperTextureClass}`}
+                      />
+                    )}
                     <div className="relative z-10 h-full px-3 flex items-center justify-between gap-2">
                       <div
                         className="px-3 py-1.5 rounded-lg border text-xs font-bold"
                         style={
                           hasActiveBg && prefs.bgPanelOpacity > 0
                             ? {
-                                backgroundColor: `rgba(${themeStyle.cardRgb}, ${(prefs.bgPanelOpacity / 100).toFixed(2)})`,
+                                backgroundColor: `rgba(${activeCardRgb}, ${(prefs.bgPanelOpacity / 100).toFixed(2)})`,
                                 backdropFilter: 'blur(10px)',
                                 WebkitBackdropFilter: 'blur(10px)',
-                                borderColor: themeStyle.cardBorder,
+                                borderColor: activeCardBorder,
+                                ...(activeCustomTextStyle ?? {}),
                               }
                             : {
                                 borderColor: 'transparent',
                                 backgroundColor: 'transparent',
+                                ...(activeCustomTextStyle ?? {}),
                               }
                         }
                       >
@@ -6643,10 +6759,31 @@ export const JapaneseNovelReaderModal: React.FC<
                                     ? 'Video • '
                                     : ''
                             }Blur ${prefs.bgBlur}px • ${prefs.bgOpacity}%`
-                          : 'Polos'}
+                          : prefs.novelTexture !== 'none'
+                            ? `${
+                                prefs.novelTexture === 'bunkobon'
+                                  ? 'Buku LN'
+                                  : prefs.novelTexture === 'washi'
+                                    ? 'Washi'
+                                    : 'Matte'
+                              }${customPalette.hasCustomBg ? ` • ${customPalette.bgHex}` : ''}`
+                            : customPalette.hasCustomBg
+                              ? customPalette.bgHex
+                              : 'Tema'}
                       </span>
                     </div>
                   </div>
+
+                  {/* Custom Background Color & Novel Paper Presets */}
+                  {prefs.bgMode === 'none' && (
+                    <ReaderCustomBgPanel
+                      prefs={prefs}
+                      updatePrefs={updatePrefs}
+                      themeStyle={themeStyle}
+                      resolvedBgFallback={READER_THEME_FALLBACK_HEX[prefs.theme].bg}
+                      resolvedTextFallback={READER_THEME_FALLBACK_HEX[prefs.theme].text}
+                    />
+                  )}
 
                   {/* Slideshow Controls OR Single Upload/URL Actions */}
                   {prefs.bgMode === 'slideshow' ? (
@@ -7408,8 +7545,13 @@ export const JapaneseNovelReaderModal: React.FC<
       {/* MAIN BODY */}
       <div
         className={`relative z-10 flex-1 min-h-0 flex flex-col ${
-          hasActiveBg ? 'bg-transparent' : themeStyle.articleBg
+          hasActiveBg ||
+          customPalette.hasCustomBg ||
+          prefs.novelTexture !== 'none'
+            ? 'bg-transparent'
+            : themeStyle.articleBg
         }`}
+        style={activeCustomTextStyle}
       >
         {/* Live Audiobook ↔ Text Tracking Status, Quick Calibration & Focus Mode Pills */}
         {!audioFocusMode &&
@@ -8148,14 +8290,22 @@ export const JapaneseNovelReaderModal: React.FC<
                   className={`${
                     prefs.cleanMode ? '' : 'rounded-3xl border'
                   } ${
-                    hasActiveBg || prefs.cleanMode
+                    hasActiveBg || prefs.cleanMode || customPalette.hasCustomBg
                       ? 'bg-transparent'
                       : themeStyle.vnCard
+                  } ${
+                    !hasActiveBg &&
+                    !prefs.cleanMode &&
+                    prefs.novelTexture !== 'none'
+                      ? novelPaperTextureClass
+                      : ''
                   } ${
                     prefs.writingMode === 'vertical'
                       ? 'jp-scroll-viewport-vertical w-full max-w-4xl h-full max-h-[38rem] sm:max-h-[42rem] px-3 sm:px-6 py-3 sm:py-5'
                       : 'w-full max-h-full overflow-y-auto p-5 sm:p-8'
                   }`}
+                  data-paper-tone={customPalette.isDark ? 'dark' : 'light'}
+                  data-writing-mode={prefs.writingMode}
                   style={{
                     ...(prefs.writingMode === 'horizontal'
                       ? {
