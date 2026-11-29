@@ -746,6 +746,156 @@ function syncVocabTokensInContainer(
   }
 }
 
+interface ReaderScrollableBarProps {
+  children: React.ReactNode;
+  className?: string;
+  innerClassName?: string;
+  dataTestId?: string;
+}
+
+/** Horizontally scrollable toolbar strip supporting wheel-to-pan and desktop click-drag panning. */
+const ReaderScrollableBar: React.FC<ReaderScrollableBarProps> = ({
+  children,
+  className = '',
+  innerClassName = 'flex items-center gap-1.5 w-max',
+  dataTestId,
+}) => {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{
+    active: boolean;
+    startX: number;
+    startScrollLeft: number;
+    moved: boolean;
+  }>({
+    active: false,
+    startX: 0,
+    startScrollLeft: 0,
+    moved: false,
+  });
+  const suppressClickUntilRef = useRef(0);
+  const [canScroll, setCanScroll] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const syncCanScroll = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    setCanScroll(el.scrollWidth - el.clientWidth > 2);
+  }, []);
+
+  useEffect(() => {
+    syncCanScroll();
+    const el = scrollerRef.current;
+    const inner = contentRef.current;
+    if (!el) return;
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => syncCanScroll());
+      ro.observe(el);
+      if (inner) ro.observe(inner);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', syncCanScroll, { passive: true });
+    return () => window.removeEventListener('resize', syncCanScroll);
+  }, [syncCanScroll]);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const handleWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth + 1) return;
+      const delta =
+        Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (delta === 0) return;
+      const atStart = el.scrollLeft <= 0 && delta < 0;
+      const atEnd =
+        el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 && delta > 0;
+      if (atStart || atEnd) return;
+      el.scrollLeft += delta;
+      if (e.cancelable) e.preventDefault();
+    };
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, []);
+
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      const ds = dragStateRef.current;
+      if (!ds.active) return;
+      const el = scrollerRef.current;
+      if (!el) return;
+      const dx = e.clientX - ds.startX;
+      if (!ds.moved && Math.abs(dx) > 5) {
+        ds.moved = true;
+        setIsDragging(true);
+      }
+      if (ds.moved) {
+        el.scrollLeft = ds.startScrollLeft - dx;
+      }
+    };
+
+    const handleMouseUp = () => {
+      const ds = dragStateRef.current;
+      if (!ds.active) return;
+      if (ds.moved) {
+        suppressClickUntilRef.current = Date.now() + 180;
+      }
+      ds.active = false;
+      ds.moved = false;
+      setIsDragging(false);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('blur', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('blur', handleMouseUp);
+    };
+  }, []);
+
+  return (
+    <div
+      ref={scrollerRef}
+      data-testid={dataTestId}
+      data-scrollable={canScroll ? 'true' : 'false'}
+      onMouseDown={(e) => {
+        if (e.button !== 0) return;
+        const el = e.currentTarget;
+        if (el.scrollWidth <= el.clientWidth + 1) return;
+        dragStateRef.current = {
+          active: true,
+          startX: e.clientX,
+          startScrollLeft: el.scrollLeft,
+          moved: false,
+        };
+      }}
+      onDragStart={(e) => {
+        if (e.currentTarget.scrollWidth > e.currentTarget.clientWidth + 1) {
+          e.preventDefault();
+        }
+      }}
+      onClickCapture={(e) => {
+        if (Date.now() < suppressClickUntilRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      className={`overflow-x-auto overflow-y-hidden no-scrollbar touch-pan-x ${
+        canScroll
+          ? isDragging
+            ? 'cursor-grabbing select-none'
+            : 'cursor-grab'
+          : ''
+      } ${className}`}
+    >
+      <div ref={contentRef} className={innerClassName}>
+        {children}
+      </div>
+    </div>
+  );
+};
+
 export const JapaneseNovelReaderModal: React.FC<
   JapaneseNovelReaderModalProps
 > = ({ target, userId, onClose, onLogReadingSession, onBookLibraryChanged }) => {
@@ -5112,7 +5262,7 @@ export const JapaneseNovelReaderModal: React.FC<
           aria-hidden="true"
           data-paper-tone={customPalette.isDark ? 'dark' : 'light'}
           data-writing-mode={prefs.writingMode}
-          className={`absolute inset-0 z-[1] pointer-events-none select-none ${novelPaperTextureClass}`}
+          className={`absolute inset-0 z-[1] pointer-events-none select-none jp-reader-paper-layer ${novelPaperTextureClass}`}
         />
       )}
 
@@ -5313,9 +5463,9 @@ export const JapaneseNovelReaderModal: React.FC<
             hasActiveBg ? themeStyle.toolbarGlass : themeStyle.toolbar
           }`}
         >
-          {/* Row 1: Primary Bar (Zero Overlap on Mobile) */}
-          <div className="px-3 sm:px-5 py-2 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+          {/* Row 1: Primary Navigation, Core Mode Switcher & Live Metrics */}
+          <div className="px-3 sm:px-5 py-2 flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-[124px] flex-1">
               <button
                 type="button"
                 onClick={() => void handleCloseReader()}
@@ -5344,31 +5494,36 @@ export const JapaneseNovelReaderModal: React.FC<
               </div>
             </div>
 
-            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <ReaderScrollableBar
+              dataTestId="reader-primary-strip"
+              className="min-w-0 shrink"
+              innerClassName="inline-flex items-center gap-1 sm:gap-1.5 w-max whitespace-nowrap"
+            >
               {book && (
                 <>
-                  {/* Desktop Reading Mode Switcher: Continuous | Page | Mode VN */}
+                  {/* Desktop/Tablet Reading Mode Switcher */}
                   <div
-                    className={`hidden md:inline-flex items-center p-0.5 rounded-xl border ${themeStyle.subtleBtn}`}
+                    className={`hidden md:inline-flex items-center p-0.5 rounded-xl border shrink-0 ${themeStyle.subtleBtn}`}
                   >
                     {(
                       [
-                        { id: 'scroll', label: 'Continuous' },
-                        { id: 'paginated', label: 'Page' },
-                        { id: 'vn', label: 'Mode VN' },
+                        { id: 'scroll', shortLabel: 'Cont', label: 'Continuous' },
+                        { id: 'paginated', shortLabel: 'Page', label: 'Page' },
+                        { id: 'vn', shortLabel: 'VN', label: 'Mode VN' },
                       ] as const
                     ).map((rm) => (
                       <button
                         key={rm.id}
                         type="button"
                         onClick={() => updatePrefs({ readingMode: rm.id })}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                        className={`px-2 lg:px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                           prefs.readingMode === rm.id
                             ? 'bg-sky-500 text-slate-950'
                             : 'opacity-75 hover:opacity-100'
                         }`}
                       >
-                        {rm.label}
+                        <span className="lg:hidden">{rm.shortLabel}</span>
+                        <span className="hidden lg:inline">{rm.label}</span>
                       </button>
                     ))}
                   </div>
@@ -5385,7 +5540,7 @@ export const JapaneseNovelReaderModal: React.FC<
                       })
                     }
                     title="Ganti Arah Baca: Vertikal 縦書き / Horizontal (T)"
-                    className={`hidden md:inline-flex px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition cursor-pointer ${
+                    className={`hidden lg:inline-flex px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition cursor-pointer shrink-0 ${
                       prefs.writingMode === 'vertical'
                         ? 'bg-sky-500 text-slate-950 border-sky-400'
                         : themeStyle.subtleBtn
@@ -5413,27 +5568,6 @@ export const JapaneseNovelReaderModal: React.FC<
                     onOpenStats={handleOpenStatsModal}
                   />
 
-                  {/* Desktop Bookmark */}
-                  <button
-                    type="button"
-                    onClick={() => void handleAddBookmark()}
-                    title="Simpan Bookmark (B)"
-                    className={`hidden md:inline-flex p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold items-center gap-1 transition cursor-pointer ${themeStyle.subtleBtn}`}
-                  >
-                    <Bookmark className="w-3.5 h-3.5 text-sky-400" />
-                  </button>
-
-                  {/* Explicit Save Position Now */}
-                  <button
-                    type="button"
-                    onClick={() => void handleSavePositionNow()}
-                    title="Simpan progres baca ke Library & Cloud sekarang"
-                    className={`hidden md:inline-flex p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold items-center gap-1 transition cursor-pointer ${themeStyle.subtleBtn}`}
-                  >
-                    <Save className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="hidden xl:inline">Simpan</span>
-                  </button>
-
                   {/* TOC + Bookmarks Drawer */}
                   <button
                     type="button"
@@ -5449,7 +5583,7 @@ export const JapaneseNovelReaderModal: React.FC<
                       setShowAudioPanel(false);
                     }}
                     title="Daftar Bab & Bookmark (C)"
-                    className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer ${
+                    className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer shrink-0 ${
                       showToc && tocTab !== 'library'
                         ? 'bg-sky-500 text-slate-950 border-sky-400'
                         : themeStyle.subtleBtn
@@ -5465,7 +5599,7 @@ export const JapaneseNovelReaderModal: React.FC<
                     onClick={() => void handleToggleFullscreen()}
                     title="Mode Fullscreen / Fokus (M)"
                     aria-label="Fullscreen"
-                    className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer ${themeStyle.subtleBtn}`}
+                    className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer shrink-0 ${themeStyle.subtleBtn}`}
                   >
                     <Maximize2 className="w-3.5 h-3.5 text-sky-400" />
                     <span className="hidden xl:inline">Fullscreen</span>
@@ -5487,7 +5621,7 @@ export const JapaneseNovelReaderModal: React.FC<
                   setShowAudioPanel(false);
                 }}
                 title="Library Buku Permanen & Backup"
-                className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer ${
+                className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer shrink-0 ${
                   showToc && tocTab === 'library'
                     ? 'bg-sky-500 text-slate-950 border-sky-400'
                     : themeStyle.subtleBtn
@@ -5502,189 +5636,6 @@ export const JapaneseNovelReaderModal: React.FC<
                 )}
               </button>
 
-              {book && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAudioPanel((prev) => !prev);
-                      setShowSettings(false);
-                      setShowToc(false);
-                      setShowBacklog(false);
-                    }}
-                    title="Audiobook & AI Narator (A)"
-                    className={`hidden md:inline-flex p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold items-center gap-1 transition cursor-pointer ${
-                      showAudioPanel
-                        ? 'bg-sky-500 text-slate-950 border-sky-400'
-                        : audioPlaybackActive
-                          ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-300'
-                          : themeStyle.subtleBtn
-                    }`}
-                  >
-                    <Headphones className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden xl:inline">Audio/AI</span>
-                    {audioPlaybackActive && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => updatePrefs({ cleanMode: !prefs.cleanMode })}
-                    title="Mode Clean ala Ttsu — teks penuh tanpa kotak & toolbar (Z)"
-                    className={`hidden md:inline-flex p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold items-center gap-1 transition cursor-pointer ${
-                      prefs.cleanMode
-                        ? 'bg-sky-500 text-slate-950 border-sky-400'
-                        : themeStyle.subtleBtn
-                    }`}
-                  >
-                    <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden xl:inline">Clean</span>
-                  </button>
-                </>
-              )}
-
-              <button
-                type="button"
-                onClick={() => addBookInputRef.current?.click()}
-                disabled={importing}
-                title="Tambah buku EPUB/TXT ke Library (tanpa menimpa buku lain)"
-                className={`hidden md:inline-flex p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold items-center gap-1 transition cursor-pointer ${themeStyle.subtleBtn}`}
-              >
-                {importing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Upload className="w-3.5 h-3.5" />
-                )}
-                <span className="hidden xl:inline">+ EPUB</span>
-              </button>
-
-              {isVideoBg && (
-                <button
-                  type="button"
-                  onClick={handleToggleVideoMute}
-                  title={
-                    prefs.bgVideoMuted
-                      ? 'Aktifkan Suara Video Background'
-                      : 'Bisukan Suara Video Background'
-                  }
-                  aria-label="Audio Background Video"
-                  className={`hidden md:inline-flex p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold items-center gap-1 transition cursor-pointer ${
-                    !prefs.bgVideoMuted
-                      ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-300'
-                      : themeStyle.subtleBtn
-                  }`}
-                >
-                  {prefs.bgVideoMuted ? (
-                    <VolumeX className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <Volume2 className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span className="hidden xl:inline">
-                    {prefs.bgVideoMuted ? 'Bisu' : 'Suara'}
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (showSettings && settingsTab === 'colors') {
-                    setShowSettings(false);
-                  } else {
-                    setSettingsTab('colors');
-                    setShowSettings(true);
-                    setShowToc(false);
-                    setShowBacklog(false);
-                    setShowAudioPanel(false);
-                  }
-                }}
-                title="Pewarnaan Kata (Status Kosakata / Kelas Kata / Pitch) (W)"
-                aria-label="Warna Kata Reader"
-                className={`hidden md:inline-flex p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold items-center gap-1 transition cursor-pointer ${
-                  showSettings && settingsTab === 'colors'
-                    ? 'bg-sky-500 text-slate-950 border-sky-400'
-                    : prefs.textColorMode !== 'off'
-                      ? 'bg-teal-500/20 border-teal-400/45 text-teal-300'
-                      : themeStyle.subtleBtn
-                }`}
-              >
-                <Palette className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xl:inline">
-                  {prefs.textColorMode === 'vocab'
-                    ? 'Vocab'
-                    : prefs.textColorMode === 'pos'
-                      ? 'POS'
-                      : prefs.textColorMode === 'pitch'
-                        ? 'Pitch'
-                        : 'Warna'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const nextUl = !prefs.wordUnderline;
-                  updatePrefs({ wordUnderline: nextUl });
-                  toast.success(
-                    nextUl
-                      ? 'Garis Bawah Kata: Aktif'
-                      : 'Garis Bawah Kata: Mati'
-                  );
-                }}
-                title="Garis Bawah Kata Status Kosakata (U)"
-                aria-label="Garis Bawah Kata Reader"
-                className={`hidden md:inline-flex p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold items-center gap-1 transition cursor-pointer ${
-                  prefs.wordUnderline
-                    ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
-                    : themeStyle.subtleBtn
-                }`}
-              >
-                <Underline className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xl:inline">Garis</span>
-              </button>
-
-              {isSlideshowBg && slideshowSlides.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => advanceSlide(1)}
-                  title={`Ganti ke foto slideshow berikutnya (${slideshowIndex + 1}/${slideshowSlides.length})`}
-                  className={`hidden md:inline-flex p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold items-center gap-1 transition cursor-pointer ${themeStyle.subtleBtn}`}
-                >
-                  <Images className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="hidden xl:inline font-mono">
-                    {slideshowIndex + 1}/{slideshowSlides.length}
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (showSettings && settingsTab === 'background') {
-                    setShowSettings(false);
-                  } else {
-                    setSettingsTab('background');
-                    setShowSettings(true);
-                    setShowToc(false);
-                    setShowBacklog(false);
-                    setShowAudioPanel(false);
-                  }
-                }}
-                title="Atur Background, Slideshow, Video, Blur & Opacity Reader"
-                aria-label="Background Reader"
-                className={`hidden md:inline-flex p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold items-center gap-1 transition cursor-pointer ${
-                  showSettings && settingsTab === 'background'
-                    ? 'bg-sky-500 text-slate-950 border-sky-400'
-                    : hasActiveBg
-                      ? 'bg-sky-500/20 border-sky-400/45 text-sky-300'
-                      : themeStyle.subtleBtn
-                }`}
-              >
-                <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xl:inline">BG</span>
-              </button>
-
               <button
                 type="button"
                 onClick={() => {
@@ -5694,7 +5645,7 @@ export const JapaneseNovelReaderModal: React.FC<
                   setShowAudioPanel(false);
                 }}
                 title="Pengaturan Baca, Mode VN & Background (S)"
-                className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer ${
+                className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer shrink-0 ${
                   showSettings
                     ? 'bg-sky-500 text-slate-950 border-sky-400'
                     : themeStyle.subtleBtn
@@ -5703,257 +5654,298 @@ export const JapaneseNovelReaderModal: React.FC<
                 <Settings2 className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Tampilan</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => setShowShortcuts((prev) => !prev)}
-                title="Panduan Shortcut Keyboard (?)"
-                className={`hidden sm:inline-flex p-1.5 rounded-xl border text-xs font-bold items-center transition cursor-pointer ${themeStyle.subtleBtn}`}
-              >
-                <Keyboard className="w-3.5 h-3.5" />
-              </button>
-
-              <a
-                href={directYatsuUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Buka di Yatsu Reader"
-                className="hidden md:inline-flex btn-crimson px-3 py-1.5 rounded-xl text-xs font-extrabold items-center gap-1 cursor-pointer"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Yatsu</span>
-              </a>
-            </div>
+            </ReaderScrollableBar>
           </div>
 
-          {/* Row 2: Clean Mobile-Only Quick Controls Strip */}
-          {book && (
-            <div className="md:hidden px-3 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <div
-                className={`inline-flex items-center p-0.5 rounded-lg border shrink-0 ${themeStyle.subtleBtn}`}
-              >
-                {(
-                  [
-                    { id: 'scroll', label: 'Cont' },
-                    { id: 'paginated', label: 'Page' },
-                    { id: 'vn', label: 'VN' },
-                  ] as const
-                ).map((rm) => (
-                  <button
-                    key={rm.id}
-                    type="button"
-                    onClick={() => updatePrefs({ readingMode: rm.id })}
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition cursor-pointer ${
-                      prefs.readingMode === rm.id
-                        ? 'bg-sky-500 text-slate-950'
-                        : 'opacity-75'
-                    }`}
-                  >
-                    {rm.label}
-                  </button>
-                ))}
-              </div>
+          {/* Row 2: Universal Scrollable & Draggable Quick Tools Strip */}
+          <ReaderScrollableBar
+            dataTestId="reader-quick-strip"
+            className="px-3 sm:px-5 pb-2"
+            innerClassName="flex items-center gap-1.5 w-max"
+          >
+            {book && (
+              <>
+                <div
+                  className={`md:hidden inline-flex items-center p-0.5 rounded-lg border shrink-0 ${themeStyle.subtleBtn}`}
+                >
+                  {(
+                    [
+                      { id: 'scroll', label: 'Cont' },
+                      { id: 'paginated', label: 'Page' },
+                      { id: 'vn', label: 'VN' },
+                    ] as const
+                  ).map((rm) => (
+                    <button
+                      key={rm.id}
+                      type="button"
+                      onClick={() => updatePrefs({ readingMode: rm.id })}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                        prefs.readingMode === rm.id
+                          ? 'bg-sky-500 text-slate-950'
+                          : 'opacity-75'
+                      }`}
+                    >
+                      {rm.label}
+                    </button>
+                  ))}
+                </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  updatePrefs({
-                    writingMode:
-                      prefs.writingMode === 'vertical'
-                        ? 'horizontal'
-                        : 'vertical',
-                  })
-                }
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-extrabold shrink-0 cursor-pointer ${
-                  prefs.writingMode === 'vertical'
-                    ? 'bg-sky-500 text-slate-950 border-sky-400'
-                    : themeStyle.subtleBtn
-                }`}
-              >
-                {prefs.writingMode === 'vertical' ? '縦書き' : '横書き'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleAddBookmark()}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${themeStyle.subtleBtn}`}
-              >
-                <Bookmark className="w-3 h-3 text-sky-400" />
-                <span>Bookmark</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleSavePositionNow()}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${themeStyle.subtleBtn}`}
-              >
-                <Save className="w-3 h-3 text-emerald-400" />
-                <span>Simpan</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAudioPanel((prev) => !prev);
-                  setShowSettings(false);
-                  setShowToc(false);
-                  setShowBacklog(false);
-                }}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
-                  showAudioPanel
-                    ? 'bg-sky-500 text-slate-950 border-sky-400'
-                    : audioPlaybackActive
-                      ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-300'
-                      : themeStyle.subtleBtn
-                }`}
-              >
-                <Headphones className="w-3 h-3" />
-                <span>Audio/AI</span>
-              </button>
-
-              <ReaderLiveSpeedTriggerButton
-                variant="mobile"
-                showStatsModal={showStatsModal}
-                subtleBtnClass={themeStyle.subtleBtn}
-                subscribe={subscribeLiveStats}
-                getSnapshot={getLiveStatsSnapshot}
-                onOpenStats={handleOpenStatsModal}
-              />
-
-              <button
-                type="button"
-                onClick={() => updatePrefs({ cleanMode: !prefs.cleanMode })}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
-                  prefs.cleanMode
-                    ? 'bg-sky-500 text-slate-950 border-sky-400'
-                    : themeStyle.subtleBtn
-                }`}
-              >
-                <BookOpen className="w-3 h-3" />
-                <span>Clean</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => addBookInputRef.current?.click()}
-                disabled={importing}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${themeStyle.subtleBtn}`}
-              >
-                <Upload className="w-3 h-3" />
-                <span>+ EPUB</span>
-              </button>
-
-              {isVideoBg && (
                 <button
                   type="button"
-                  onClick={handleToggleVideoMute}
-                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
-                    !prefs.bgVideoMuted
-                      ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-300'
+                  onClick={() =>
+                    updatePrefs({
+                      writingMode:
+                        prefs.writingMode === 'vertical'
+                          ? 'horizontal'
+                          : 'vertical',
+                    })
+                  }
+                  title="Ganti Arah Baca: Vertikal 縦書き / Horizontal (T)"
+                  className={`lg:hidden px-2.5 py-1 rounded-lg border text-[11px] font-extrabold shrink-0 cursor-pointer transition ${
+                    prefs.writingMode === 'vertical'
+                      ? 'bg-sky-500 text-slate-950 border-sky-400'
                       : themeStyle.subtleBtn
                   }`}
                 >
-                  {prefs.bgVideoMuted ? (
-                    <VolumeX className="w-3 h-3" />
-                  ) : (
-                    <Volume2 className="w-3 h-3" />
-                  )}
-                  <span>{prefs.bgVideoMuted ? 'Bisu' : 'Suara'}</span>
+                  {prefs.writingMode === 'vertical' ? '縦書き' : '横書き'}
                 </button>
-              )}
 
+                <div className="md:hidden shrink-0">
+                  <ReaderLiveSpeedTriggerButton
+                    variant="mobile"
+                    showStatsModal={showStatsModal}
+                    subtleBtnClass={themeStyle.subtleBtn}
+                    subscribe={subscribeLiveStats}
+                    getSnapshot={getLiveStatsSnapshot}
+                    onOpenStats={handleOpenStatsModal}
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleAddBookmark()}
+                  title="Simpan Bookmark (B)"
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${themeStyle.subtleBtn}`}
+                >
+                  <Bookmark className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Bookmark</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleSavePositionNow()}
+                  title="Simpan progres baca ke Library & Cloud sekarang"
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${themeStyle.subtleBtn}`}
+                >
+                  <Save className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Simpan</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAudioPanel((prev) => !prev);
+                    setShowSettings(false);
+                    setShowToc(false);
+                    setShowBacklog(false);
+                  }}
+                  title="Audiobook & AI Narator (A)"
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${
+                    showAudioPanel
+                      ? 'bg-sky-500 text-slate-950 border-sky-400'
+                      : audioPlaybackActive
+                        ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-300'
+                        : themeStyle.subtleBtn
+                  }`}
+                >
+                  <Headphones className="w-3.5 h-3.5 shrink-0" />
+                  <span>Audio/AI</span>
+                  {audioPlaybackActive && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => updatePrefs({ cleanMode: !prefs.cleanMode })}
+                  title="Mode Clean ala Ttsu — teks penuh tanpa kotak & toolbar (Z)"
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${
+                    prefs.cleanMode
+                      ? 'bg-sky-500 text-slate-950 border-sky-400'
+                      : themeStyle.subtleBtn
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                  <span>Clean</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => addBookInputRef.current?.click()}
+              disabled={importing}
+              title="Tambah buku EPUB/TXT ke Library (tanpa menimpa buku lain)"
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${themeStyle.subtleBtn}`}
+            >
+              {importing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Upload className="w-3.5 h-3.5" />
+              )}
+              <span>+ EPUB</span>
+            </button>
+
+            {isVideoBg && (
               <button
                 type="button"
-                onClick={() => {
+                onClick={handleToggleVideoMute}
+                title={
+                  prefs.bgVideoMuted
+                    ? 'Aktifkan Suara Video Background'
+                    : 'Bisukan Suara Video Background'
+                }
+                aria-label="Audio Background Video"
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${
+                  !prefs.bgVideoMuted
+                    ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-300'
+                    : themeStyle.subtleBtn
+                }`}
+              >
+                {prefs.bgVideoMuted ? (
+                  <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{prefs.bgVideoMuted ? 'Bisu' : 'Suara'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                if (showSettings && settingsTab === 'colors') {
+                  setShowSettings(false);
+                } else {
                   setSettingsTab('colors');
                   setShowSettings(true);
                   setShowToc(false);
                   setShowBacklog(false);
                   setShowAudioPanel(false);
-                }}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
-                  prefs.textColorMode !== 'off'
+                }
+              }}
+              title="Pewarnaan Kata (Status Kosakata / Kelas Kata / Pitch) (W)"
+              aria-label="Warna Kata Reader"
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${
+                showSettings && settingsTab === 'colors'
+                  ? 'bg-sky-500 text-slate-950 border-sky-400'
+                  : prefs.textColorMode !== 'off'
                     ? 'bg-teal-500/25 border-teal-400/50 text-teal-200'
                     : themeStyle.subtleBtn
-                }`}
-              >
-                <Palette className="w-3 h-3" />
-                  <span>
-                    {prefs.textColorMode === 'vocab'
-                      ? 'Vocab'
-                      : prefs.textColorMode === 'pos'
-                        ? 'POS'
-                        : prefs.textColorMode === 'pitch'
-                          ? 'Pitch'
-                          : 'Warna'}
-                  </span>
-              </button>
+              }`}
+            >
+              <Palette className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {prefs.textColorMode === 'vocab'
+                  ? 'Vocab'
+                  : prefs.textColorMode === 'pos'
+                    ? 'POS'
+                    : prefs.textColorMode === 'pitch'
+                      ? 'Pitch'
+                      : 'Warna'}
+              </span>
+            </button>
 
+            <button
+              type="button"
+              onClick={() => {
+                const nextUl = !prefs.wordUnderline;
+                updatePrefs({ wordUnderline: nextUl });
+                toast.success(
+                  nextUl
+                    ? 'Garis Bawah Kata: Aktif'
+                    : 'Garis Bawah Kata: Mati'
+                );
+              }}
+              title="Garis Bawah Kata Status Kosakata (U)"
+              aria-label="Garis Bawah Kata Reader"
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${
+                prefs.wordUnderline
+                  ? 'bg-rose-500/25 border-rose-400/50 text-rose-200'
+                  : themeStyle.subtleBtn
+              }`}
+            >
+              <Underline className="w-3.5 h-3.5 shrink-0" />
+              <span>Garis</span>
+            </button>
+
+            {isSlideshowBg && slideshowSlides.length > 1 && (
               <button
                 type="button"
-                onClick={() => {
-                  const nextUl = !prefs.wordUnderline;
-                  updatePrefs({ wordUnderline: nextUl });
-                  toast.success(
-                    nextUl
-                      ? 'Garis Bawah Kata: Aktif'
-                      : 'Garis Bawah Kata: Mati'
-                  );
-                }}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
-                  prefs.wordUnderline
-                    ? 'bg-rose-500/25 border-rose-400/50 text-rose-200'
-                    : themeStyle.subtleBtn
-                }`}
+                onClick={() => advanceSlide(1)}
+                title={`Ganti ke foto slideshow berikutnya (${slideshowIndex + 1}/${slideshowSlides.length})`}
+                className={`px-2 py-1 rounded-lg border text-[11px] font-mono font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${themeStyle.subtleBtn}`}
               >
-                <Underline className="w-3 h-3" />
-                <span>Garis</span>
+                <Images className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span>
+                  {slideshowIndex + 1}/{slideshowSlides.length}
+                </span>
               </button>
+            )}
 
-              {isSlideshowBg && slideshowSlides.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => advanceSlide(1)}
-                  title="Foto background berikutnya"
-                  className={`px-2 py-1 rounded-lg border text-[11px] font-mono font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${themeStyle.subtleBtn}`}
-                >
-                  <Images className="w-3 h-3 text-sky-400" />
-                  <span>
-                    {slideshowIndex + 1}/{slideshowSlides.length}
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
+            <button
+              type="button"
+              onClick={() => {
+                if (showSettings && settingsTab === 'background') {
+                  setShowSettings(false);
+                } else {
                   setSettingsTab('background');
                   setShowSettings(true);
                   setShowToc(false);
                   setShowBacklog(false);
                   setShowAudioPanel(false);
-                }}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
-                  hasActiveBg
-                    ? 'bg-sky-500 text-slate-950 border-sky-400'
+                }
+              }}
+              title="Atur Background, Slideshow, Video, Blur & Opacity Reader"
+              aria-label="Background Reader"
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${
+                showSettings && settingsTab === 'background'
+                  ? 'bg-sky-500 text-slate-950 border-sky-400'
+                  : hasActiveBg
+                    ? 'bg-sky-500/20 border-sky-400/45 text-sky-300'
                     : themeStyle.subtleBtn
-                }`}
-              >
-                <ImageIcon className="w-3 h-3" />
-                <span>BG</span>
-              </button>
+              }`}
+            >
+              <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+              <span>BG</span>
+            </button>
 
-              <a
-                href={directYatsuUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-crimson px-2.5 py-1 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0"
-              >
-                <ExternalLink className="w-3 h-3" />
-                <span>Yatsu</span>
-              </a>
-            </div>
-          )}
+            <button
+              type="button"
+              onClick={() => setShowShortcuts((prev) => !prev)}
+              title="Panduan Shortcut Keyboard (?)"
+              aria-label="Shortcut Keyboard"
+              className={`px-2 sm:px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${
+                showShortcuts
+                  ? 'bg-sky-500 text-slate-950 border-sky-400'
+                  : themeStyle.subtleBtn
+              }`}
+            >
+              <Keyboard className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden lg:inline">Shortcut</span>
+            </button>
+
+            <a
+              href={directYatsuUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Buka di Yatsu Reader"
+              className="btn-crimson px-2.5 py-1 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Yatsu</span>
+            </a>
+          </ReaderScrollableBar>
         </header>
       )}
 

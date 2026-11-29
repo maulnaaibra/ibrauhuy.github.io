@@ -212,7 +212,7 @@
   background-repeat: no-repeat;
   transform: translate3d(0, 0, 0);
   -webkit-transform: translate3d(0, 0, 0);
-  contain: strict;
+  contain: layout paint;
 }
 
 html[data-bg-preset="sakura-mist"] .app-bg-canvas::before {
@@ -1404,6 +1404,9 @@ html[data-custom-text="true"] :is(#root, [data-mobile-bottom-nav="true"], [data-
   --jp-paper-fiber-alt: rgba(130, 96, 54, 0.03);
   --jp-paper-vignette: rgba(84, 58, 28, 0.13);
   --jp-paper-spine: rgba(72, 48, 22, 0.11);
+}
+
+.jp-reader-paper-layer {
   contain: layout paint style;
   transform: translate3d(0, 0, 0);
   -webkit-transform: translate3d(0, 0, 0);
