@@ -1,11 +1,13 @@
 import { compressImageToDataUrl } from './appearance';
-import { COMMUNITY_LEADERBOARD } from './publicShowcase';
+import type { CommunityFeedItem, CommunityLearner } from './publicShowcase';
 import { supabase } from './supabase';
-import type {
-  ImmersionCategory,
-  ImmersionLog,
-  PrimaryMediaCategory,
-  Profile,
+import {
+  getCategoryMeta,
+  PRIMARY_CATEGORIES,
+  type ImmersionCategory,
+  type ImmersionLog,
+  type PrimaryMediaCategory,
+  type Profile,
 } from '../types';
 import {
   calculateLongestStreak,
@@ -436,11 +438,15 @@ export function loadExtendedProfileMeta(
     // ignore storage error
   }
 
-  const meta = (authMeta ?? {}) as Partial<ExtendedUserProfile>;
+  const meta = (authMeta ?? {}) as Record<string, unknown>;
+  const metaFullName =
+    (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+    (typeof meta.name === 'string' && meta.name.trim()) ||
+    '';
   const fullName =
-    baseProfile?.full_name ||
-    cached.full_name ||
-    (typeof meta.full_name === 'string' ? meta.full_name : '') ||
+    baseProfile?.full_name?.trim() ||
+    cached.full_name?.trim() ||
+    metaFullName ||
     userEmail?.split('@')[0] ||
     'Pelajar Immersion';
 
@@ -451,14 +457,17 @@ export function loadExtendedProfileMeta(
       fullName
   );
 
+  const metaAvatar =
+    (typeof meta.avatar_url === 'string' && meta.avatar_url.trim()) ||
+    (typeof meta.picture === 'string' && meta.picture.trim()) ||
+    null;
+
   return {
     id: userId,
     full_name: fullName,
     username,
     avatar_url: sanitizeSafeImageUrl(
-      cached.avatar_url ??
-        baseProfile?.avatar_url ??
-        (typeof meta.avatar_url === 'string' ? meta.avatar_url : null)
+      cached.avatar_url || baseProfile?.avatar_url || metaAvatar
     ),
     banner_url:
       cached.banner_url === 'none'
@@ -572,7 +581,7 @@ export async function saveExtendedProfileMeta(
       banner_url:
         cleaned.banner_url === 'none'
           ? 'none'
-          : cleaned.banner_url && cleaned.banner_url.length <= 2000
+          : cleaned.banner_url && cleaned.banner_url.length <= 240000
             ? cleaned.banner_url
             : null,
       is_public: cleaned.is_public,
@@ -810,6 +819,16 @@ export function decodeProfileSnapshotFromToken(
   }
 }
 
+export interface RpcRecentLogRow {
+  id: string;
+  title: string;
+  category: ImmersionCategory;
+  duration_minutes: number;
+  cards_mined: number;
+  logged_date: string;
+  notes?: string | null;
+}
+
 export interface RpcPublicProfileShowcase {
   id: string;
   full_name: string | null;
@@ -827,6 +846,10 @@ export interface RpcPublicProfileShowcase {
   total_minutes: number | null;
   total_cards: number | null;
   total_sessions: number | null;
+  listening_minutes?: number | null;
+  reading_minutes?: number | null;
+  study_minutes?: number | null;
+  active_dates?: string[] | null;
   top_media: Array<{
     title: string;
     category: ImmersionCategory;
@@ -834,6 +857,179 @@ export interface RpcPublicProfileShowcase {
     sessions: number;
     totalCards: number;
   }> | null;
+  recent_logs?: RpcRecentLogRow[] | null;
+}
+
+export interface RpcCommunityFeedRow {
+  id: string;
+  user_id: string;
+  full_name: string | null;
+  username: string | null;
+  avatar_url: string | null;
+  title: string;
+  category: string;
+  duration_minutes: number;
+  cards_mined: number;
+  logged_date: string;
+  created_at: string;
+}
+
+function toPrimaryMediaCategory(
+  raw: string | undefined | null
+): PrimaryMediaCategory {
+  if (raw && PRIMARY_CATEGORIES.includes(raw as PrimaryMediaCategory)) {
+    return raw as PrimaryMediaCategory;
+  }
+  if (raw === 'listening') return 'audio';
+  if (raw === 'reading') return 'book';
+  return 'anime';
+}
+
+function formatRelativeTimeId(isoOrDate: string): string {
+  const ts = Date.parse(isoOrDate);
+  if (!Number.isFinite(ts)) return isoOrDate.slice(0, 10);
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'Baru saja';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} mnt lalu`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours} jam lalu`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 30) return `${diffDays} hari lalu`;
+  return isoOrDate.slice(0, 10);
+}
+
+function buildBadgesFromSummary(params: {
+  totalHours: number;
+  totalCards: number;
+  totalSessions: number;
+  longestStreak: number;
+  listeningHours: number;
+  readingHours: number;
+  maxSessionMinutes: number;
+}): PublicProfileSnapshot['unlockedBadges'] {
+  const candidates: Array<{
+    id: string;
+    title: string;
+    description: string;
+    rarity: string;
+    unlocked: boolean;
+  }> = [
+    {
+      id: 'first-log',
+      title: 'Langkah Pertama',
+      description: 'Catat sesi immersion pertamamu.',
+      rarity: 'common',
+      unlocked: params.totalSessions >= 1,
+    },
+    {
+      id: 'ten-logs',
+      title: 'Kebiasaan Baru',
+      description: 'Selesaikan 10 sesi immersion tercatat.',
+      rarity: 'common',
+      unlocked: params.totalSessions >= 10,
+    },
+    {
+      id: 'streak-3',
+      title: 'Pemanasan 3 Hari',
+      description: 'Pertahankan streak 3 hari berturut-turut.',
+      rarity: 'common',
+      unlocked: params.longestStreak >= 3,
+    },
+    {
+      id: 'hours-10',
+      title: 'Sepuluh Jam Pertama',
+      description: 'Kumpulkan total 10 jam immersion.',
+      rarity: 'common',
+      unlocked: params.totalHours >= 10,
+    },
+    {
+      id: 'streak-7',
+      title: 'Minggu Konsisten',
+      description: 'Capai streak 7 hari berturut-turut.',
+      rarity: 'uncommon',
+      unlocked: params.longestStreak >= 7,
+    },
+    {
+      id: 'cards-100',
+      title: 'Penambang Kosakata',
+      description: 'Tambang 100 kartu / kosakata baru.',
+      rarity: 'uncommon',
+      unlocked: params.totalCards >= 100,
+    },
+    {
+      id: 'hours-25',
+      title: 'Quarter Century',
+      description: 'Kumpulkan total 25 jam immersion.',
+      rarity: 'uncommon',
+      unlocked: params.totalHours >= 25,
+    },
+    {
+      id: 'marathon-90',
+      title: 'Sesi Fokus 90 Menit',
+      description: 'Catat satu sesi berdurasi minimal 90 menit.',
+      rarity: 'uncommon',
+      unlocked: params.maxSessionMinutes >= 90,
+    },
+    {
+      id: 'listening-25',
+      title: 'Telinga Tajam',
+      description: 'Capai 25 jam listening immersion.',
+      rarity: 'rare',
+      unlocked: params.listeningHours >= 25,
+    },
+    {
+      id: 'reading-25',
+      title: 'Kutu Buku',
+      description: 'Capai 25 jam reading immersion.',
+      rarity: 'rare',
+      unlocked: params.readingHours >= 25,
+    },
+    {
+      id: 'streak-14',
+      title: 'Dua Minggu Tanpa Putus',
+      description: 'Capai streak 14 hari berturut-turut.',
+      rarity: 'rare',
+      unlocked: params.longestStreak >= 14,
+    },
+    {
+      id: 'hours-100',
+      title: 'Centurion Input',
+      description: 'Tembus milestone 100 jam total immersion.',
+      rarity: 'epic',
+      unlocked: params.totalHours >= 100,
+    },
+    {
+      id: 'cards-500',
+      title: 'Kolektor 500 Kartu',
+      description: 'Tambang total 500 kosakata baru.',
+      rarity: 'epic',
+      unlocked: params.totalCards >= 500,
+    },
+    {
+      id: 'streak-30',
+      title: 'Ritual 30 Hari',
+      description: 'Bangun streak 30 hari penuh tanpa bolong.',
+      rarity: 'epic',
+      unlocked: params.longestStreak >= 30,
+    },
+    {
+      id: 'hours-500',
+      title: 'Master Immersion 500J',
+      description: 'Capai 500 jam akumulasi immersion.',
+      rarity: 'legendary',
+      unlocked: params.totalHours >= 500,
+    },
+  ];
+  return candidates
+    .filter((b) => b.unlocked)
+    .slice(-8)
+    .map(({ id, title, description, rarity }) => ({
+      id,
+      title,
+      description,
+      rarity,
+    }));
 }
 
 export function buildPublicShowcaseFromRpc(
@@ -841,10 +1037,106 @@ export function buildPublicShowcaseFromRpc(
 ): PublicProfileSnapshot {
   const totalMinutes = Math.max(0, Number(row.total_minutes) || 0);
   const totalHours = Number((totalMinutes / 60).toFixed(1));
+  const totalCards = Math.max(0, Number(row.total_cards) || 0);
+  const totalSessions = Math.max(0, Number(row.total_sessions) || 0);
   const jlptLevel = normalizeJlptLevelSetting(row.jlpt_level);
   const stage = getImmersionStage(totalHours, jlptLevel);
   const fullName = row.full_name?.trim() || 'Pelajar Immersion';
   const username = sanitizeUsername(row.username || '', fullName);
+
+  const activeDates = Array.isArray(row.active_dates)
+    ? row.active_dates.filter((d): d is string => typeof d === 'string' && d.length >= 10)
+    : [];
+  const dateStubs: ImmersionLog[] = activeDates.map((d, i) => ({
+    id: `active-${i}`,
+    user_id: row.id,
+    title: '-',
+    category: 'anime',
+    duration_minutes: 1,
+    cards_mined: 0,
+    notes: null,
+    logged_date: d.slice(0, 10),
+    created_at: d,
+  }));
+  const streak = calculateStreak(dateStubs);
+  const longestStreak = calculateLongestStreak(dateStubs);
+
+  const recentLogs: PublicProfileSnapshot['recentLogs'] = Array.isArray(row.recent_logs)
+    ? row.recent_logs.slice(0, 8).map((l, idx) => ({
+        id: l.id || `${row.id}-log-${idx}`,
+        title: l.title || '-',
+        category: l.category || 'anime',
+        duration_minutes: Math.max(0, Number(l.duration_minutes) || 0),
+        cards_mined: Math.max(0, Number(l.cards_mined) || 0),
+        logged_date: String(l.logged_date || '').slice(0, 10),
+        notes: null,
+      }))
+    : [];
+
+  const todayStr = getLocalDateString();
+  const todayMinutes = recentLogs
+    .filter((l) => l.logged_date === todayStr)
+    .reduce((sum, l) => sum + l.duration_minutes, 0);
+
+  const listeningMin = Math.max(0, Number(row.listening_minutes) || 0);
+  const readingMin = Math.max(0, Number(row.reading_minutes) || 0);
+  const studyMin = Math.max(0, Number(row.study_minutes) || 0);
+  const balanceLogs: ImmersionLog[] = [];
+  if (listeningMin > 0) {
+    balanceLogs.push({
+      id: 'bal-l',
+      user_id: row.id,
+      title: 'Listening',
+      category: 'anime',
+      duration_minutes: listeningMin,
+      cards_mined: 0,
+      notes: null,
+      logged_date: todayStr,
+      created_at: todayStr,
+    });
+  }
+  if (readingMin > 0) {
+    balanceLogs.push({
+      id: 'bal-r',
+      user_id: row.id,
+      title: 'Reading',
+      category: 'light_novel',
+      duration_minutes: readingMin,
+      cards_mined: 0,
+      notes: null,
+      logged_date: todayStr,
+      created_at: todayStr,
+    });
+  }
+  if (studyMin > 0) {
+    balanceLogs.push({
+      id: 'bal-s',
+      user_id: row.id,
+      title: 'Study',
+      category: 'study',
+      duration_minutes: studyMin,
+      cards_mined: 0,
+      notes: null,
+      logged_date: todayStr,
+      created_at: todayStr,
+    });
+  }
+  const balance = getReadingListeningBalance(balanceLogs);
+  const listeningHours = Number((listeningMin / 60).toFixed(1));
+  const readingHours = Number((readingMin / 60).toFixed(1));
+  const studyHours = Number((studyMin / 60).toFixed(1));
+
+  const topMedia = Array.isArray(row.top_media) ? row.top_media.slice(0, 6) : [];
+  const favoriteMedia =
+    row.favorite_media?.trim() ||
+    topMedia[0]?.title ||
+    'Belum ada media tercatat';
+  const favoriteCategory = toPrimaryMediaCategory(topMedia[0]?.category);
+
+  const maxSessionMinutes = recentLogs.reduce(
+    (max, l) => Math.max(max, l.duration_minutes),
+    0
+  );
 
   const ext: ExtendedUserProfile = {
     id: row.id,
@@ -868,8 +1160,8 @@ export function buildPublicShowcaseFromRpc(
       row.jlpt_target === 'N1'
         ? row.jlpt_target
         : 'N2',
-    favorite_media: row.favorite_media?.trim() || '-',
-    favorite_category: 'anime',
+    favorite_media: favoriteMedia,
+    favorite_category: favoriteCategory,
     location: '',
     discord_handle: '',
     target_language: row.target_language || 'Japanese',
@@ -886,25 +1178,120 @@ export function buildPublicShowcaseFromRpc(
     profile: ext,
     stats: {
       totalHours,
-      streak: 0,
-      longestStreak: 0,
-      totalCards: Math.max(0, Number(row.total_cards) || 0),
-      totalSessions: Math.max(0, Number(row.total_sessions) || 0),
-      todayMinutes: 0,
+      streak,
+      longestStreak,
+      totalCards,
+      totalSessions,
+      todayMinutes,
       stageCode: stage.code,
       stageLabel: stage.label,
       stageProgressPct: stage.progressPct,
       nextTargetHours: stage.nextTargetHours,
       stageIsManual: stage.isManual,
-      listeningHours: 0,
-      readingHours: 0,
-      studyHours: 0,
-      ratioLabel: 'Cloud Public Showcase',
+      listeningHours,
+      readingHours,
+      studyHours,
+      listeningPct: balance.listeningPct,
+      readingPct: balance.readingPct,
+      studyPct: balance.studyPct,
+      inputListeningPct: balance.inputListeningPct,
+      inputReadingPct: balance.inputReadingPct,
+      ratioLabel: balance.ratioLabel,
     },
-    topMedia: Array.isArray(row.top_media) ? row.top_media.slice(0, 6) : [],
-    recentLogs: [],
-    unlockedBadges: [],
+    topMedia,
+    recentLogs,
+    unlockedBadges: buildBadgesFromSummary({
+      totalHours,
+      totalCards,
+      totalSessions,
+      longestStreak,
+      listeningHours,
+      readingHours,
+      maxSessionMinutes,
+    }),
   };
+}
+
+export async function fetchCommunityLeaderboard(
+  limit = 50
+): Promise<CommunityLearner[]> {
+  const { data, error } = await supabase.rpc('get_community_leaderboard', {
+    p_limit: limit,
+  });
+
+  if (error || !Array.isArray(data)) {
+    return [];
+  }
+
+  return (data as RpcPublicProfileShowcase[]).map((row) => {
+    const snapshot = buildPublicShowcaseFromRpc(row);
+    const totalMinutes = Math.max(0, Number(row.total_minutes) || 0);
+    return {
+      id: snapshot.profile.id,
+      name: snapshot.profile.full_name,
+      username: snapshot.profile.username,
+      avatarUrl: snapshot.profile.avatar_url,
+      bannerUrl: snapshot.profile.banner_url,
+      bannerTheme: snapshot.profile.banner_theme,
+      bio: snapshot.profile.bio,
+      jlptLevel: snapshot.profile.jlpt_level,
+      jlptTarget: snapshot.profile.jlpt_target,
+      targetLanguage: snapshot.profile.target_language,
+      rankTitle: snapshot.stats.stageLabel,
+      stageCode: snapshot.stats.stageCode,
+      streak: snapshot.stats.streak,
+      longestStreak: snapshot.stats.longestStreak,
+      totalHours: snapshot.stats.totalHours,
+      totalMinutes,
+      totalSessions: snapshot.stats.totalSessions,
+      totalCards: snapshot.stats.totalCards,
+      favoriteMedia:
+        snapshot.topMedia[0]?.title ||
+        row.favorite_media?.trim() ||
+        'Belum ada media',
+      snapshot,
+    };
+  });
+}
+
+export async function fetchCommunityActivityFeed(
+  limit = 12
+): Promise<CommunityFeedItem[]> {
+  const { data, error } = await supabase.rpc('get_community_activity_feed', {
+    p_limit: limit,
+  });
+
+  if (error || !Array.isArray(data)) {
+    return [];
+  }
+
+  return (data as RpcCommunityFeedRow[]).map((row) => {
+    const cat = toPrimaryMediaCategory(row.category);
+    const meta = getCategoryMeta(cat);
+    const userName = row.full_name?.trim() || row.username?.trim() || 'Pelajar Immersion';
+    const baseVerb =
+      meta.track === 'reading'
+        ? 'membaca'
+        : meta.track === 'study'
+          ? 'belajar'
+          : 'menyimak';
+    const cardsSuffix =
+      row.cards_mined > 0 ? ` & mining +${row.cards_mined} kartu` : '';
+
+    return {
+      id: row.id,
+      userId: row.user_id,
+      userName,
+      username: sanitizeUsername(row.username || '', userName),
+      avatarUrl: sanitizeSafeImageUrl(row.avatar_url),
+      action: `${baseVerb}${cardsSuffix}`,
+      title: row.title,
+      category: cat,
+      minutes: Math.max(0, Number(row.duration_minutes) || 0),
+      cardsMined: Math.max(0, Number(row.cards_mined) || 0),
+      timeAgo: formatRelativeTimeId(row.created_at || row.logged_date),
+    };
+  });
 }
 
 export function getPublicProfileShareUrl(
@@ -919,218 +1306,7 @@ export function getPublicProfileShareUrl(
 }
 
 export function buildCommunityMemberSnapshot(
-  memberIdOrName: string
+  _memberIdOrName: string
 ): PublicProfileSnapshot | null {
-  const clean = memberIdOrName.trim().toLowerCase();
-  const member = COMMUNITY_LEADERBOARD.find(
-    (m) =>
-      m.id.toLowerCase() === clean ||
-      m.name.toLowerCase() === clean ||
-      sanitizeUsername(m.name) === clean
-  );
-  if (!member) return null;
-
-  const presetIndex =
-    Math.abs(
-      member.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0)
-    ) % AVATAR_PRESETS.length;
-  const themeIndex = presetIndex % PROFILE_BANNER_THEMES.length;
-
-  const sampleMediaByMember: Record<
-    string,
-    Array<{
-      title: string;
-      category: PrimaryMediaCategory;
-      totalMinutes: number;
-      sessions: number;
-      totalCards: number;
-    }>
-  > = {
-    'comm-1': [
-      {
-        title: 'Re:ゼロから始める異世界生活',
-        category: 'light_novel',
-        totalMinutes: 28400,
-        sessions: 410,
-        totalCards: 1850,
-      },
-      {
-        title: 'ツユチル・レター～海と栞に雨音を～',
-        category: 'visual_novel',
-        totalMinutes: 19200,
-        sessions: 245,
-        totalCards: 1120,
-      },
-      {
-        title: "葬送のフリーレン (Frieren: Beyond Journey's End)",
-        category: 'anime',
-        totalMinutes: 14600,
-        sessions: 310,
-        totalCards: 640,
-      },
-    ],
-    'comm-2': [
-      {
-        title: "葬送のフリーレン (Frieren: Beyond Journey's End)",
-        category: 'anime',
-        totalMinutes: 22400,
-        sessions: 460,
-        totalCards: 980,
-      },
-      {
-        title: 'Japanese podcast for beginners (Nihongo con Teppei)',
-        category: 'audio',
-        totalMinutes: 16800,
-        sessions: 520,
-        totalCards: 310,
-      },
-      {
-        title: 'くま クマ 熊 ベアー',
-        category: 'light_novel',
-        totalMinutes: 11200,
-        sessions: 190,
-        totalCards: 740,
-      },
-    ],
-    'comm-3': [
-      {
-        title: 'ゆるゆり',
-        category: 'manga',
-        totalMinutes: 14500,
-        sessions: 310,
-        totalCards: 1420,
-      },
-      {
-        title: 'あずまんが大王',
-        category: 'manga',
-        totalMinutes: 11800,
-        sessions: 240,
-        totalCards: 920,
-      },
-      {
-        title: 'Anki — Core 2k/6k Mining',
-        category: 'study',
-        totalMinutes: 9400,
-        sessions: 365,
-        totalCards: 2150,
-      },
-    ],
-    'comm-4': [
-      {
-        title: 'しろくまカフェ',
-        category: 'anime',
-        totalMinutes: 9800,
-        sessions: 230,
-        totalCards: 540,
-      },
-      {
-        title: 'ご注文はうさぎですか？',
-        category: 'anime',
-        totalMinutes: 6400,
-        sessions: 150,
-        totalCards: 380,
-      },
-    ],
-    'comm-5': [
-      {
-        title: 'わかば＊ガール',
-        category: 'anime',
-        totalMinutes: 4600,
-        sessions: 115,
-        totalCards: 240,
-      },
-      {
-        title: 'けいおん!「ライブハウス！」 (K-ON!: Live House!)',
-        category: 'anime',
-        totalMinutes: 4160,
-        sessions: 98,
-        totalCards: 190,
-      },
-    ],
-  };
-
-  const topMedia =
-    sampleMediaByMember[member.id] ?? sampleMediaByMember['comm-1'];
-  const stage = getImmersionStage(member.totalHours);
-  const listeningHours = Number((member.totalHours * 0.54).toFixed(1));
-  const readingHours = Number((member.totalHours * 0.38).toFixed(1));
-  const studyHours = Number((member.totalHours * 0.08).toFixed(1));
-  const totalCards = topMedia.reduce((a, b) => a + b.totalCards, 0);
-  const totalSessions = topMedia.reduce((a, b) => a + b.sessions, 0);
-
-  return {
-    v: 1,
-    profile: {
-      id: member.id,
-      full_name: member.name,
-      username: sanitizeUsername(member.name),
-      avatar_url: AVATAR_PRESETS[presetIndex].url,
-      banner_url:
-        BANNER_IMAGE_PRESETS[presetIndex % BANNER_IMAGE_PRESETS.length].url,
-      banner_theme: PROFILE_BANNER_THEMES[themeIndex].id,
-      bio: `Pelajar aktif ${member.targetLanguage} (${member.rankTitle}) • Fokus pada ${member.favoriteMedia}.`,
-      jlpt_level: 'auto',
-      jlpt_target: member.totalHours > 1000 ? 'N1' : 'N2',
-      favorite_media: topMedia[0].title,
-      favorite_category: topMedia[0].category,
-      location: 'Indonesia',
-      discord_handle: `@${sanitizeUsername(member.name)}_jp`,
-      target_language: member.targetLanguage,
-      daily_goal_minutes: 120,
-      is_public: true,
-      created_at: '2026-01-15T08:00:00.000Z',
-    },
-    stats: {
-      totalHours: member.totalHours,
-      streak: member.streak,
-      longestStreak: member.streak + 12,
-      totalCards,
-      totalSessions,
-      todayMinutes: 95,
-      stageCode: stage.code,
-      stageLabel: stage.label,
-      stageProgressPct: stage.progressPct,
-      nextTargetHours: stage.nextTargetHours,
-      stageIsManual: false,
-      listeningHours,
-      readingHours,
-      studyHours,
-      listeningPct: 54,
-      readingPct: 38,
-      studyPct: 8,
-      inputListeningPct: 59,
-      inputReadingPct: 41,
-      ratioLabel: '59% : 41%',
-    },
-    topMedia,
-    recentLogs: topMedia.map((m, idx) => ({
-      id: `${member.id}-log-${idx}`,
-      title: m.title,
-      category: m.category,
-      duration_minutes: 45,
-      cards_mined: 12,
-      logged_date: getLocalDateString(),
-      notes: 'Immersion tanpa subtitle bahasa Indonesia + mining kalimat baru.',
-    })),
-    unlockedBadges: [
-      {
-        id: 'first-session',
-        title: 'Langkah Pertama',
-        description: 'Mencatat sesi immersion pertama.',
-        rarity: 'common',
-      },
-      {
-        id: 'streak-7',
-        title: 'Konsistensi 7 Hari',
-        description: 'Menjaga streak belajar selama 7 hari berturut-turut.',
-        rarity: 'uncommon',
-      },
-      {
-        id: 'hours-100',
-        title: '100 Jam Immersion',
-        description: 'Menembus 100 jam total input bahasa target.',
-        rarity: 'rare',
-      },
-    ],
-  };
+  return null;
 }

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -26,15 +26,20 @@ import {
 import toast from 'react-hot-toast';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
-  COMMUNITY_ACTIVITY_FEED,
-  COMMUNITY_LEADERBOARD,
+  fetchCommunityActivityFeed,
+  fetchCommunityLeaderboard,
+} from '../lib/profileMeta';
+import {
   JLPT_MILESTONES,
+  type CommunityFeedItem,
+  type CommunityLearner,
 } from '../lib/publicShowcase';
 import rawCatalog from '../data/immersionCatalog.json';
 import { AnimatedNumber } from '../components/AnimatedNumber';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { MediaCover } from '../components/MediaCover';
 import { Reveal } from '../components/Reveal';
+import { UserAvatar } from '../components/UserAvatar';
 import { useAuth } from '../context/AuthContext';
 
 interface CatalogPreviewItem {
@@ -101,6 +106,30 @@ export const LandingPage: React.FC = () => {
   const [selectedMilestoneCode, setSelectedMilestoneCode] = useState<
     'N4' | 'N3' | 'N2' | 'N1'
   >('N3');
+
+  const [leaderboard, setLeaderboard] = useState<CommunityLearner[]>([]);
+  const [activityFeed, setActivityFeed] = useState<CommunityFeedItem[]>([]);
+  const [loadingCommunity, setLoadingCommunity] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingCommunity(true);
+    void Promise.all([
+      fetchCommunityLeaderboard(10),
+      fetchCommunityActivityFeed(6),
+    ])
+      .then(([lb, feed]) => {
+        if (!active) return;
+        setLeaderboard(lb);
+        setActivityFeed(feed);
+      })
+      .finally(() => {
+        if (active) setLoadingCommunity(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const calculatorResult = useMemo(() => {
     const target =
@@ -270,7 +299,7 @@ export const LandingPage: React.FC = () => {
               href="#komunitas"
               className="hover:text-rose-600 transition-colors"
             >
-              Komunitas
+              Leaderboard
             </a>
           </nav>
 
@@ -333,7 +362,7 @@ export const LandingPage: React.FC = () => {
                 onClick={() => setMobileMenuOpen(false)}
                 className="px-3 py-2 rounded-xl bg-slate-50 text-slate-700 hover:text-rose-600"
               >
-                Komunitas
+                Leaderboard
               </a>
               <Link
                 to="/settings"
@@ -905,54 +934,82 @@ export const LandingPage: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <Trophy className="w-4 h-4 text-rose-600" />
                     <h3 className="font-extrabold text-slate-900 text-sm">
-                      Top Pelajar Bulan Ini
+                      Top Pelajar Aktif (Live Database)
                     </h3>
                   </div>
                   <span className="text-[11px] font-mono text-slate-500">
-                    Total Jam & Streak
+                    Total Jam &amp; Streak
                   </span>
                 </div>
 
-                <div className="divide-y divide-slate-100">
-                  {COMMUNITY_LEADERBOARD.map((member, idx) => (
-                    <div
-                      key={member.id}
-                      className="py-3 flex items-center justify-between gap-3"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-mono shrink-0 ${
-                            idx === 0
-                              ? 'bg-gradient-to-br from-rose-500 to-rose-700 text-white'
-                              : idx <= 2
-                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          #{idx + 1}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="font-bold text-sm text-slate-900 truncate">
-                            {member.name}
-                          </div>
-                          <div className="text-[11px] font-medium text-slate-500 truncate">
-                            {member.rankTitle} • {member.favoriteMedia}
+                {loadingCommunity && leaderboard.length === 0 ? (
+                  <div className="space-y-2.5">
+                    {[1, 2, 3].map((i) => (
+                      <div
+                        key={i}
+                        className="h-14 rounded-xl bg-slate-100/80 animate-pulse"
+                      />
+                    ))}
+                  </div>
+                ) : leaderboard.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-200/70">
+                    Belum ada pelajar publik tercatat. Daftar atau masuk untuk
+                    menampilkan progresmu di peringkat komunitas.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {leaderboard.map((member, idx) => (
+                      <Link
+                        key={member.id}
+                        to={`/u/${encodeURIComponent(member.username || member.id)}`}
+                        className="py-3 px-2 -mx-2 rounded-xl hover:bg-rose-50/50 flex items-center justify-between gap-3 transition"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-mono shrink-0 ${
+                              idx === 0
+                                ? 'bg-gradient-to-br from-rose-500 to-rose-700 text-white'
+                                : idx <= 2
+                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            #{idx + 1}
+                          </span>
+                          <UserAvatar
+                            name={member.name}
+                            avatarUrl={member.avatarUrl}
+                            sizeClass="w-10 h-10"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-sm text-slate-900 truncate flex items-center gap-1.5">
+                              <span className="truncate">{member.name}</span>
+                              {member.stageCode && (
+                                <span className="px-1.5 py-0.2 rounded bg-rose-50 border border-rose-200 text-[10px] font-mono text-rose-700 shrink-0">
+                                  {member.stageCode}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] font-medium text-slate-500 truncate">
+                              @{member.username || 'learner'} • {member.rankTitle} •{' '}
+                              {member.favoriteMedia}
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      <div className="text-right shrink-0">
-                        <div className="text-sm font-mono text-slate-900">
-                          {member.totalHours.toLocaleString('id-ID')} j
+                        <div className="text-right shrink-0">
+                          <div className="text-sm font-mono font-bold text-slate-900">
+                            {member.totalHours.toLocaleString('id-ID')} j
+                          </div>
+                          <div className="text-[11px] font-mono text-rose-600 inline-flex items-center gap-1">
+                            <Flame className="w-3 h-3" />
+                            {member.streak}h
+                          </div>
                         </div>
-                        <div className="text-[11px] font-mono text-rose-600 inline-flex items-center gap-1">
-                          <Flame className="w-3 h-3" />
-                          {member.streak}h
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                      </Link>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="lg:col-span-5 flex flex-col gap-4">
@@ -964,31 +1021,58 @@ export const LandingPage: React.FC = () => {
                     </h3>
                   </div>
 
-                  <div className="space-y-3">
-                    {COMMUNITY_ACTIVITY_FEED.map((item) => (
-                      <div
-                        key={item.id}
-                        className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center gap-3 group"
-                      >
-                        <MediaCover
-                          title={item.title}
-                          category={item.category}
-                          className="w-9 h-12 rounded-lg"
+                  {loadingCommunity && activityFeed.length === 0 ? (
+                    <div className="space-y-2.5">
+                      {[1, 2, 3].map((i) => (
+                        <div
+                          key={i}
+                          className="h-14 rounded-xl bg-slate-100/80 animate-pulse"
                         />
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-medium text-slate-800 leading-snug">
-                            <strong>{item.userName}</strong> {item.action}{' '}
-                            <span className="font-bold text-rose-600">
-                              {item.title}
-                            </span>
-                          </div>
-                          <div className="text-[11px] font-mono text-slate-500 mt-0.5">
-                            +{item.minutes} mnt • {item.timeAgo}
+                      ))}
+                    </div>
+                  ) : activityFeed.length === 0 ? (
+                    <div className="p-5 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-200/70">
+                      Belum ada catatan sesi terbaru dari komunitas.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {activityFeed.map((item) => (
+                        <div
+                          key={item.id}
+                          className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center gap-3 group"
+                        >
+                          <MediaCover
+                            title={item.title}
+                            category={item.category}
+                            className="w-9 h-12 rounded-lg"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 mb-0.5">
+                              <UserAvatar
+                                name={item.userName}
+                                avatarUrl={item.avatarUrl}
+                                sizeClass="w-4 h-4"
+                                textSizeClass="text-[8px]"
+                                ringClass=""
+                              />
+                              <span className="text-[11px] font-bold text-slate-900 truncate">
+                                {item.userName}
+                              </span>
+                            </div>
+                            <div className="text-xs font-medium text-slate-800 leading-snug">
+                              {item.action}{' '}
+                              <span className="font-bold text-rose-600">
+                                {item.title}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                              +{item.minutes} mnt • {item.timeAgo}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="card-pro landing-accent-panel p-5 space-y-3">

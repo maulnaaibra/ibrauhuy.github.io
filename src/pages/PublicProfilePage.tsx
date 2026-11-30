@@ -4,7 +4,6 @@ import { ArrowLeft, LayoutDashboard, LogIn, UserCheck } from 'lucide-react';
 import { ProfileDashboardSection } from '../components/ProfileDashboardSection';
 import { useAuth } from '../context/AuthContext';
 import {
-  buildCommunityMemberSnapshot,
   buildPublicProfileSnapshot,
   buildPublicShowcaseFromRpc,
   decodeProfileSnapshotFromToken,
@@ -90,19 +89,7 @@ export const PublicProfilePage: React.FC = () => {
         return;
       }
 
-      // 3. Check if handle matches a community member
-      if (handle) {
-        const comm = buildCommunityMemberSnapshot(handle);
-        if (comm) {
-          if (active) {
-            setRemoteSnapshot(comm);
-            setLoading(false);
-          }
-          return;
-        }
-      }
-
-      // 4. Try fetching public showcase summary via least-privilege RPC (only if is_public = true)
+      // 3. Try fetching public showcase summary via least-privilege RPC (only if is_public = true)
       if (handle) {
         const cleanHandle = handle.trim().slice(0, 64);
         const { data: showcaseData } = await supabase.rpc(

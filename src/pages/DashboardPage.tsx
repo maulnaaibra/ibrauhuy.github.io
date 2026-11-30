@@ -19,6 +19,7 @@ import {
   MonitorSmartphone,
   Moon,
   Plus,
+  RefreshCw,
   Settings,
   Sun,
   Target,
@@ -36,15 +37,20 @@ import {
 import { supabase } from '../lib/supabase';
 import { getCatalogMediaDestinations } from '../lib/mediaLinks';
 import {
-  buildCommunityMemberSnapshot,
   buildPublicProfileSnapshot,
+  buildPublicShowcaseFromRpc,
+  fetchCommunityActivityFeed,
+  fetchCommunityLeaderboard,
   loadExtendedProfileMeta,
   saveExtendedProfileMeta,
   type ExtendedUserProfile,
+  type PublicProfileSnapshot,
+  type RpcPublicProfileShowcase,
 } from '../lib/profileMeta';
 import { ProfileDashboardSection } from '../components/ProfileDashboardSection';
-import { COMMUNITY_LEADERBOARD } from '../lib/publicShowcase';
+import type { CommunityFeedItem, CommunityLearner } from '../lib/publicShowcase';
 import { loadUserGoals, saveUserGoals } from '../lib/demoData';
+import { UserAvatar } from '../components/UserAvatar';
 import {
   ackCompanionSessions,
   claimCompanionSessions,
@@ -98,6 +104,7 @@ import {
 
 type DashboardTab =
   | 'overview'
+  | 'leaderboard'
   | 'profile'
   | 'library'
   | 'catalog'
@@ -147,6 +154,7 @@ const QUICK_LOG_PRESETS: Array<{
 
 const VALID_DASHBOARD_TABS: DashboardTab[] = [
   'overview',
+  'leaderboard',
   'profile',
   'library',
   'catalog',
@@ -225,6 +233,11 @@ export const DashboardPage: React.FC = () => {
   const [inspectedMemberId, setInspectedMemberId] = useState<string | null>(
     null
   );
+  const [communityMembers, setCommunityMembers] = useState<CommunityLearner[]>([]);
+  const [communityFeed, setCommunityFeed] = useState<CommunityFeedItem[]>([]);
+  const [loadingLeaderboard, setLoadingLeaderboard] = useState(true);
+  const [inspectedRemoteSnapshot, setInspectedRemoteSnapshot] =
+    useState<PublicProfileSnapshot | null>(null);
   const [extProfileOverride, setExtProfileOverride] =
     useState<ExtendedUserProfile | null>(null);
   const [logs, setLogs] = useState<ImmersionLog[]>([]);
@@ -232,6 +245,51 @@ export const DashboardPage: React.FC = () => {
   const [goals, setGoals] = useState<CustomGoal[]>(() =>
     loadUserGoals(user?.id ?? 'default')
   );
+
+  const refreshLeaderboard = useCallback(async () => {
+    setLoadingLeaderboard(true);
+    try {
+      const [rows, feed] = await Promise.all([
+        fetchCommunityLeaderboard(50),
+        fetchCommunityActivityFeed(12),
+      ]);
+      setCommunityMembers(rows);
+      setCommunityFeed(feed);
+    } finally {
+      setLoadingLeaderboard(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshLeaderboard();
+  }, [refreshLeaderboard]);
+
+  useEffect(() => {
+    if (!inspectedMemberId || inspectedMemberId === user?.id) {
+      setInspectedRemoteSnapshot(null);
+      return;
+    }
+    const existing = communityMembers.find((m) => m.id === inspectedMemberId);
+    if (existing?.snapshot) {
+      setInspectedRemoteSnapshot(existing.snapshot);
+      return;
+    }
+    let active = true;
+    void supabase
+      .rpc('get_public_profile_showcase', { p_handle: inspectedMemberId })
+      .then(({ data }) => {
+        if (!active) return;
+        const row = Array.isArray(data)
+          ? (data[0] as RpcPublicProfileShowcase | undefined)
+          : (data as RpcPublicProfileShowcase | null);
+        if (row && row.id) {
+          setInspectedRemoteSnapshot(buildPublicShowcaseFromRpc(row));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [inspectedMemberId, user?.id, communityMembers]);
 
   const [companionSettings, setCompanionSettings] = useState<CompanionSettings>(
     loadCompanionSettings
@@ -582,6 +640,7 @@ export const DashboardPage: React.FC = () => {
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         const tabMap: Record<string, DashboardTab> = {
           '1': 'overview',
+          '0': 'leaderboard',
           '2': 'profile',
           '3': 'library',
           '4': 'catalog',
@@ -732,22 +791,46 @@ export const DashboardPage: React.FC = () => {
   }, [logs, profile, ownExtProfile.jlpt_level]);
 
   const rankedLeaderboard = useMemo(() => {
-    const selfEntry = {
+    const totalMinutes = logs.reduce((sum, l) => sum + l.duration_minutes, 0);
+    const ownSnapshot = buildPublicProfileSnapshot(ownExtProfile, logs);
+    const selfEntry: CommunityLearner = {
       id: user?.id ?? 'self',
-      name: `${profile?.full_name || user?.email?.split('@')[0] || 'Anda'} (Anda)`,
-      targetLanguage: profile?.target_language ?? 'Japanese',
+      name: ownExtProfile.full_name,
+      username: ownExtProfile.username,
+      avatarUrl: ownExtProfile.avatar_url,
+      bannerUrl: ownExtProfile.banner_url,
+      bannerTheme: ownExtProfile.banner_theme,
+      bio: ownExtProfile.bio,
+      jlptLevel: ownExtProfile.jlpt_level,
+      jlptTarget: ownExtProfile.jlpt_target,
+      targetLanguage: ownExtProfile.target_language,
       rankTitle: stats.stage.label,
+      stageCode: stats.stage.code,
       streak: stats.streak,
+      longestStreak: stats.longestStreak,
       totalHours: Number(stats.totalHours.toFixed(1)),
-      favoriteMedia: stats.recentMedia[0]?.title || 'Belum ada media',
+      totalMinutes,
+      totalSessions: logs.length,
+      totalCards: stats.totalCards,
+      favoriteMedia:
+        ownExtProfile.favorite_media ||
+        stats.recentMedia[0]?.title ||
+        'Belum ada media',
       isSelf: true,
+      snapshot: ownSnapshot,
     };
 
-    return [
-      ...COMMUNITY_LEADERBOARD.map((item) => ({ ...item, isSelf: false })),
-      selfEntry,
-    ].sort((a, b) => b.totalHours - a.totalHours);
-  }, [user, profile, stats]);
+    const others = communityMembers
+      .filter((item) => item.id !== user?.id)
+      .map((item) => ({ ...item, isSelf: false }));
+
+    return [...others, selfEntry].sort(
+      (a, b) =>
+        b.totalHours - a.totalHours ||
+        (b.totalMinutes ?? 0) - (a.totalMinutes ?? 0) ||
+        (b.totalSessions ?? 0) - (a.totalSessions ?? 0)
+    );
+  }, [user, ownExtProfile, logs, stats, communityMembers]);
 
   const handleSaveLog = async (payload: {
     title: string;
@@ -791,6 +874,7 @@ export const DashboardPage: React.FC = () => {
     }
 
     setEditingLog(null);
+    void refreshLeaderboard();
   };
 
   const handleSyncAnkiToday = useCallback(
@@ -978,6 +1062,7 @@ export const DashboardPage: React.FC = () => {
       toast.success('Sesi dihapus');
       logsRef.current = logsRef.current.filter((l) => l.id !== id);
       setLogs((prev) => prev.filter((l) => l.id !== id));
+      void refreshLeaderboard();
     }
   };
 
@@ -994,6 +1079,7 @@ export const DashboardPage: React.FC = () => {
       toast.success(`${ids.length} sesi berhasil dihapus`);
       logsRef.current = logsRef.current.filter((l) => !idSet.has(l.id));
       setLogs((prev) => prev.filter((l) => !idSet.has(l.id)));
+      void refreshLeaderboard();
     }
   };
 
@@ -1012,12 +1098,6 @@ export const DashboardPage: React.FC = () => {
     setGoals(next);
     toast.success('Target dihapus');
   };
-
-  const avatarInitial = (
-    profile?.full_name ||
-    user?.email ||
-    'U'
-  )[0].toUpperCase();
 
   const companionConnected = Boolean(companionStatus?.ok);
 
@@ -1039,11 +1119,23 @@ export const DashboardPage: React.FC = () => {
 
   const activeProfileSnapshot = useMemo(() => {
     if (inspectedMemberId) {
-      const comm = buildCommunityMemberSnapshot(inspectedMemberId);
-      if (comm) return comm;
+      const match =
+        rankedLeaderboard.find((m) => m.id === inspectedMemberId) ??
+        communityMembers.find((m) => m.id === inspectedMemberId);
+      if (match?.snapshot) return match.snapshot;
+      if (inspectedRemoteSnapshot?.profile.id === inspectedMemberId) {
+        return inspectedRemoteSnapshot;
+      }
     }
     return buildPublicProfileSnapshot(ownExtProfile, logs);
-  }, [inspectedMemberId, ownExtProfile, logs]);
+  }, [
+    inspectedMemberId,
+    rankedLeaderboard,
+    communityMembers,
+    inspectedRemoteSnapshot,
+    ownExtProfile,
+    logs,
+  ]);
 
   const handleSaveProfileMeta = async (updated: ExtendedUserProfile) => {
     if (!user) return { ok: false, error: 'Sesi tidak ditemukan' };
@@ -1051,6 +1143,7 @@ export const DashboardPage: React.FC = () => {
     if (res.ok) {
       setExtProfileOverride(updated);
       await refreshProfile();
+      void refreshLeaderboard();
     }
     return res;
   };
@@ -1065,6 +1158,7 @@ export const DashboardPage: React.FC = () => {
     if (res.ok) {
       toast.success(`Level JLPT diubah ke ${level}`);
       await refreshProfile();
+      void refreshLeaderboard();
     } else {
       toast.error(res.error || 'Gagal menyimpan level JLPT');
     }
@@ -1077,6 +1171,7 @@ export const DashboardPage: React.FC = () => {
     dot?: boolean;
   }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
     { id: 'profile', label: 'Profil', icon: User },
     { id: 'library', label: 'Library', icon: Library },
     { id: 'catalog', label: 'Katalog', icon: Compass },
@@ -1094,12 +1189,17 @@ export const DashboardPage: React.FC = () => {
 
   const moreMobileTabs = new Set<DashboardTab>([
     'profile',
+    'stats',
     'goals',
     'achievements',
     'activity',
     'devices',
   ]);
   const isMoreTabActive = moreMobileTabs.has(activeTab);
+  const myLeaderboardRank = Math.max(
+    1,
+    rankedLeaderboard.findIndex((item) => item.isSelf) + 1
+  );
 
   return (
     <div className="min-h-screen app-bg-canvas text-slate-900">
@@ -1164,6 +1264,33 @@ export const DashboardPage: React.FC = () => {
 
             <button
               type="button"
+              onClick={() => setActiveTab('leaderboard')}
+              title="Buka Leaderboard & Peringkat Komunitas (0)"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition cursor-pointer ${
+                activeTab === 'leaderboard'
+                  ? 'bg-rose-600 border-rose-600 text-white shadow-xs'
+                  : 'bg-slate-100 hover:bg-rose-50 border-slate-200 hover:border-rose-300 text-slate-700 hover:text-rose-700'
+              }`}
+            >
+              <Trophy
+                className={`w-3.5 h-3.5 ${
+                  activeTab === 'leaderboard' ? 'text-white' : 'text-rose-600'
+                }`}
+              />
+              <span className="hidden sm:inline">Leaderboard</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] ${
+                  activeTab === 'leaderboard'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white border border-slate-200 text-rose-700'
+                }`}
+              >
+                #{myLeaderboardRank}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShortcutsModalOpen(true)}
               title="Buka Pintasan & Command Palette (Ctrl + K)"
               className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 border border-slate-200 hover:border-rose-300 text-[11px] font-bold text-slate-700 hover:text-rose-700 transition cursor-pointer"
@@ -1210,17 +1337,12 @@ export const DashboardPage: React.FC = () => {
               title="Buka & Edit Profil Publik Saya"
               className="hidden sm:flex items-center gap-2 pl-2 border-l border-slate-200 cursor-pointer group"
             >
-              {ownExtProfile.avatar_url ? (
-                <img
-                  src={ownExtProfile.avatar_url}
-                  alt={ownExtProfile.full_name}
-                  className="w-8 h-8 rounded-full object-cover border border-slate-200 group-hover:border-rose-500 transition"
-                />
-              ) : (
-                <div className="w-8 h-8 rounded-full bg-rose-50 border border-rose-200 group-hover:bg-rose-600 group-hover:text-white flex items-center justify-center text-xs font-extrabold text-rose-700 transition">
-                  {avatarInitial}
-                </div>
-              )}
+              <UserAvatar
+                name={ownExtProfile.full_name}
+                avatarUrl={ownExtProfile.avatar_url}
+                sizeClass="w-8 h-8"
+                ringClass="border border-slate-200 group-hover:border-rose-500 transition"
+              />
             </button>
 
             <button
@@ -1699,80 +1821,6 @@ export const DashboardPage: React.FC = () => {
               <ActivityHeatmap logs={logs} dailyGoal={stats.dailyGoal} />
             </div>
 
-            <div className="card-pro p-5 space-y-4 animate-fade-up delay-5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Trophy className="w-4 h-4 text-rose-600" />
-                  <h3 className="font-extrabold text-slate-900">
-                    Peringkat Komunitas
-                  </h3>
-                </div>
-                <span className="text-xs font-mono text-slate-500">
-                  Posisi Anda: #
-                  {rankedLeaderboard.findIndex((item) => item.isSelf) + 1} dari{' '}
-                  {rankedLeaderboard.length}
-                </span>
-              </div>
-
-              <div className="divide-y divide-slate-100">
-                {rankedLeaderboard.map((member, idx) => (
-                  <div
-                    key={member.id}
-                    className={`py-2.5 px-3 rounded-xl flex items-center justify-between gap-3 ${
-                      member.isSelf
-                        ? 'bg-rose-50/80 border border-rose-200 my-1'
-                        : ''
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-mono shrink-0 ${
-                          member.isSelf || idx === 0
-                            ? 'bg-gradient-to-br from-rose-600 to-rose-500 text-white'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        #{idx + 1}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-slate-900 truncate">
-                          {member.name}
-                        </div>
-                        <div className="text-[11px] font-medium text-slate-500 truncate">
-                          {member.rankTitle} • {member.favoriteMedia}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-3 shrink-0">
-                      <div className="text-right">
-                        <div className="text-sm font-mono text-slate-900">
-                          {member.totalHours.toLocaleString('id-ID')} j
-                        </div>
-                        <div className="text-[11px] font-mono text-rose-600 inline-flex items-center gap-1">
-                          <Flame className="w-3 h-3" />
-                          {member.streak}h
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setInspectedMemberId(
-                            member.isSelf ? null : member.id
-                          );
-                          setActiveTab('profile');
-                        }}
-                        className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-600 hover:text-white border border-slate-200 text-xs font-bold text-rose-600 transition cursor-pointer"
-                      >
-                        {member.isSelf ? 'Profil Saya' : 'Cek Profil'}
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
             <ActivityLogList
               logs={logs}
               compact
@@ -1780,6 +1828,335 @@ export const DashboardPage: React.FC = () => {
               onDelete={handleDeleteLog}
               onViewAll={() => setActiveTab('activity')}
             />
+          </div>
+        ) : activeTab === 'leaderboard' ? (
+          <div key="tab-leaderboard" className="space-y-5 animate-tab-in">
+            {/* Leaderboard Header & Rank Summary Banner */}
+            <div className="card-pro p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start sm:items-center gap-3.5">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 to-rose-700 text-white flex items-center justify-center shadow-md shadow-rose-500/20 shrink-0">
+                  <Trophy className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                    Leaderboard &amp; Peringkat Komunitas
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Data asli {rankedLeaderboard.length} pelajar aktif dari database
+                    Supabase — lengkap dengan foto profil, progres JLPT, dan streak.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <span className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-mono font-bold text-rose-700">
+                  Posisi Anda: #{myLeaderboardRank} / {rankedLeaderboard.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectedMemberId(null);
+                    setActiveTab('profile');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-300 text-xs font-bold text-slate-700 hover:text-rose-700 transition cursor-pointer"
+                >
+                  Edit Foto &amp; Profil Saya
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void refreshLeaderboard()}
+                  disabled={loadingLeaderboard}
+                  title="Muat ulang peringkat terbaru dari database"
+                  className="btn-crimson px-3.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${loadingLeaderboard ? 'animate-spin' : ''}`}
+                  />
+                  <span>Refresh</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Top 3 Podium Cards */}
+            {rankedLeaderboard.length > 0 && (
+              <div className="grid md:grid-cols-3 gap-4">
+                {rankedLeaderboard.slice(0, 3).map((member, idx) => {
+                  const medalBg =
+                    idx === 0
+                      ? 'from-amber-400 to-amber-600 text-slate-950'
+                      : idx === 1
+                        ? 'from-slate-300 to-slate-500 text-slate-950'
+                        : 'from-orange-400 to-rose-600 text-white';
+                  return (
+                    <div
+                      key={`podium-${member.id}`}
+                      className={`card-pro p-5 flex flex-col justify-between gap-4 ${
+                        member.isSelf ? 'ring-2 ring-rose-500/40 border-rose-300' : ''
+                      }`}
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <UserAvatar
+                              name={member.name}
+                              avatarUrl={member.avatarUrl}
+                              sizeClass="w-14 h-14"
+                              textSizeClass="text-lg"
+                              ringClass="border-2 border-white shadow-md"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                                  {member.name}
+                                </h3>
+                                {member.isSelf && (
+                                  <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-bold shrink-0">
+                                    Anda
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] font-mono text-slate-500 truncate">
+                                @{member.username || 'learner'}
+                              </div>
+                              <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-[10px] font-mono font-bold text-rose-700">
+                                Level {member.stageCode || 'N5'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <span
+                            className={`px-2.5 py-1 rounded-xl bg-gradient-to-br ${medalBg} text-xs font-mono font-extrabold shadow-xs shrink-0`}
+                          >
+                            #{idx + 1}
+                          </span>
+                        </div>
+
+                        {member.bio && (
+                          <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                            {member.bio}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="space-y-3 pt-2 border-t border-slate-100">
+                        <div className="flex items-center justify-between text-xs">
+                          <div>
+                            <div className="font-mono font-extrabold text-base text-slate-900">
+                              {member.totalHours.toLocaleString('id-ID')} Jam
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-500">
+                              {member.totalSessions ?? 0} sesi • +
+                              {(member.totalCards ?? 0).toLocaleString('id-ID')} kartu
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-xs font-mono font-bold text-rose-600 inline-flex items-center gap-1">
+                              <Flame className="w-3.5 h-3.5" />
+                              {member.streak} Hari
+                            </div>
+                            <div className="text-[10px] text-slate-500 truncate max-w-[130px]">
+                              {member.favoriteMedia}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInspectedMemberId(member.isSelf ? null : member.id);
+                            setActiveTab('profile');
+                          }}
+                          className="w-full py-2 rounded-xl bg-slate-100 hover:bg-rose-600 hover:text-white border border-slate-200 hover:border-rose-600 text-xs font-bold text-slate-800 transition cursor-pointer"
+                        >
+                          {member.isSelf ? 'Buka Profil Saya' : 'Lihat Foto & Profil'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="grid lg:grid-cols-12 gap-5">
+              {/* Full Community Leaderboard List */}
+              <div className="lg:col-span-7 card-pro p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-extrabold text-sm text-slate-900">
+                    Semua Peringkat Pelajar ({rankedLeaderboard.length})
+                  </h3>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    Urut Total Jam &amp; Sesi
+                  </span>
+                </div>
+
+                {loadingLeaderboard && communityMembers.length === 0 ? (
+                  <div className="space-y-2 py-2">
+                    {[1, 2, 3].map((i) => (
+                      <div
+                        key={i}
+                        className="h-16 rounded-xl bg-slate-100/80 animate-pulse"
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {rankedLeaderboard.map((member, idx) => (
+                      <div
+                        key={member.id}
+                        className={`py-3 px-3 rounded-xl flex items-center justify-between gap-3 ${
+                          member.isSelf
+                            ? 'bg-rose-50/80 border border-rose-200 my-1'
+                            : ''
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-mono shrink-0 ${
+                              member.isSelf || idx === 0
+                                ? 'bg-gradient-to-br from-rose-600 to-rose-500 text-white'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            #{idx + 1}
+                          </span>
+                          <UserAvatar
+                            name={member.name}
+                            avatarUrl={member.avatarUrl}
+                            sizeClass="w-11 h-11"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-slate-900 truncate flex items-center gap-1.5 flex-wrap">
+                              <span className="truncate">{member.name}</span>
+                              {member.isSelf && (
+                                <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-bold shrink-0">
+                                  Anda
+                                </span>
+                              )}
+                              <span className="text-[11px] font-mono font-normal text-slate-500">
+                                @{member.username || 'learner'}
+                              </span>
+                              <span className="px-1.5 py-0.2 rounded bg-rose-50 border border-rose-200 text-[10px] font-mono text-rose-700 shrink-0">
+                                Level {member.stageCode || 'N5'}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-medium text-slate-500 truncate">
+                              {member.rankTitle} • {member.favoriteMedia}
+                            </div>
+                            {member.bio && (
+                              <div className="text-[10px] text-slate-400 truncate max-w-md">
+                                {member.bio}
+                              </div>
+                            )}
+                            <div className="text-[10px] font-mono text-slate-400">
+                              {member.totalSessions ?? 0} sesi • +
+                              {(member.totalCards ?? 0).toLocaleString('id-ID')} kartu
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3 shrink-0">
+                          <div className="text-right">
+                            <div className="text-sm font-mono font-bold text-slate-900">
+                              {member.totalHours.toLocaleString('id-ID')} j
+                            </div>
+                            <div className="text-[11px] font-mono text-rose-600 inline-flex items-center gap-1">
+                              <Flame className="w-3 h-3" />
+                              {member.streak}h
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInspectedMemberId(
+                                member.isSelf ? null : member.id
+                              );
+                              setActiveTab('profile');
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-600 hover:text-white border border-slate-200 text-xs font-bold text-rose-600 transition cursor-pointer"
+                          >
+                            {member.isSelf ? 'Profil Saya' : 'Cek Profil'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Real Community Activity Feed */}
+              <div className="lg:col-span-5 card-pro p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <BookOpen className="w-4 h-4 text-rose-600" />
+                    <h3 className="font-extrabold text-sm text-slate-900">
+                      Aktivitas Komunitas Terbaru
+                    </h3>
+                  </div>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    {communityFeed.length} Sesi
+                  </span>
+                </div>
+
+                {loadingLeaderboard && communityFeed.length === 0 ? (
+                  <div className="space-y-2.5">
+                    {[1, 2, 3].map((i) => (
+                      <div
+                        key={i}
+                        className="h-14 rounded-xl bg-slate-100/80 animate-pulse"
+                      />
+                    ))}
+                  </div>
+                ) : communityFeed.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-200/70">
+                    Belum ada sesi immersion publik tercatat. Catat sesimu agar
+                    muncul di sini!
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {communityFeed.map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center gap-3"
+                      >
+                        <MediaCover
+                          title={item.title}
+                          category={item.category}
+                          className="w-9 h-12 rounded-lg"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            <UserAvatar
+                              name={item.userName}
+                              avatarUrl={item.avatarUrl}
+                              sizeClass="w-5 h-5"
+                              textSizeClass="text-[9px]"
+                            />
+                            <span className="text-xs font-bold text-slate-900 truncate">
+                              {item.userName}
+                            </span>
+                            {item.username && (
+                              <span className="text-[10px] font-mono text-slate-400 truncate">
+                                @{item.username}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-700 leading-snug">
+                            {item.action}{' '}
+                            <span className="font-bold text-rose-600">
+                              {item.title}
+                            </span>
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                            +{item.minutes} mnt • {item.timeAgo}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         ) : activeTab === 'profile' ? (
           <div key="tab-profile" className="space-y-4 animate-tab-in">
@@ -1804,6 +2181,7 @@ export const DashboardPage: React.FC = () => {
               snapshot={activeProfileSnapshot}
               logs={inspectedMemberId ? undefined : logs}
               isOwnProfile={!inspectedMemberId}
+              communityMembers={rankedLeaderboard}
               onSaveProfile={handleSaveProfileMeta}
               onInspectMember={(memberId) => setInspectedMemberId(memberId)}
             />
@@ -1947,9 +2325,9 @@ export const DashboardPage: React.FC = () => {
             {(
               [
                 { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+                { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
                 { id: 'library', label: 'Library', icon: Library },
                 { id: 'catalog', label: 'Katalog', icon: Compass },
-                { id: 'stats', label: 'Stats', icon: BarChart3 },
               ] as const
             ).map((item) => {
               const active = activeTab === item.id;
@@ -2029,17 +2407,12 @@ export const DashboardPage: React.FC = () => {
                     }}
                     className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
                   >
-                    {ownExtProfile.avatar_url ? (
-                      <img
-                        src={ownExtProfile.avatar_url}
-                        alt={ownExtProfile.full_name}
-                        className="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0"
-                      />
-                    ) : (
-                      <div className="w-10 h-10 rounded-full bg-rose-50 border border-rose-200 flex items-center justify-center text-sm font-extrabold text-rose-700 shrink-0">
-                        {avatarInitial}
-                      </div>
-                    )}
+                    <UserAvatar
+                      name={ownExtProfile.full_name}
+                      avatarUrl={ownExtProfile.avatar_url}
+                      sizeClass="w-10 h-10"
+                      textSizeClass="text-sm"
+                    />
                     <div className="min-w-0">
                       <div className="text-sm font-extrabold text-slate-900 truncate">
                         {ownExtProfile.full_name}

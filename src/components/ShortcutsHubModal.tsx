@@ -17,6 +17,7 @@ import {
   Search,
   Sparkles,
   Target,
+  Trophy,
   User,
   X,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ import type { PrimaryMediaCategory } from '../types';
 
 export type SidebarDashboardTab =
   | 'overview'
+  | 'leaderboard'
   | 'profile'
   | 'library'
   | 'catalog'
@@ -257,10 +259,10 @@ export const KEYBOARD_SHORTCUT_GUIDE: Array<{
     description: 'Buka modal pencatatan waktu belajar (+ Log Sesi)',
   },
   {
-    keys: ['1', '–', '9'],
+    keys: ['1', '–', '9', '0'],
     label: 'Pindah Tab Dashboard Instan',
     description:
-      '1: Overview • 2: Profil • 3: Library • 4: Katalog • 5: Stats • 6: Goals • 7: Achievements • 8: Activity • 9: Devices',
+      '1: Overview • 2: Profil • 3: Library • 4: Katalog • 5: Stats • 6: Goals • 7: Achievements • 8: Activity • 9: Devices • 0: Leaderboard',
   },
   {
     keys: ['P'],
@@ -310,6 +312,7 @@ export const LeftSidebarNavigation: React.FC<LeftSidebarNavigationProps> = ({
       label: 'Overview',
       icon: LayoutDashboard,
     },
+    { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
     { id: 'profile', label: 'Profil', icon: User },
     { id: 'library', label: 'Library', icon: Library },
     { id: 'catalog', label: 'Katalog', icon: Compass },
@@ -462,6 +465,12 @@ export const ShortcutsHubModal: React.FC<ShortcutsHubModalProps> = ({
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { keyNum: '1', label: 'Overview', tab: 'overview', icon: LayoutDashboard },
+    {
+      keyNum: '0',
+      label: 'Leaderboard Komunitas',
+      tab: 'leaderboard',
+      icon: Trophy,
+    },
     { keyNum: '2', label: 'Profil & Background', tab: 'profile', icon: User },
     { keyNum: '3', label: 'Library & Riwayat Baca', tab: 'library', icon: Library },
     { keyNum: '4', label: 'Katalog Media', tab: 'catalog', icon: Compass },

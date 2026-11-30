@@ -8,6 +8,7 @@ import React, {
 import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { DEMO_MODE_KEY } from '../lib/demoData';
+import { sanitizeSafeImageUrl, sanitizeUsername } from '../lib/profileMeta';
 import type { Profile } from '../types';
 
 interface AuthContextType {
@@ -48,24 +49,64 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
     if (error) return;
 
+    const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+    const rawName =
+      (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+      (typeof meta.name === 'string' && meta.name.trim()) ||
+      authUser.email?.split('@')[0] ||
+      'Pelajar Immersion';
+    const fallbackName = rawName.slice(0, 100);
+    const fallbackUsername = sanitizeUsername(
+      (typeof meta.username === 'string' && meta.username) ||
+        authUser.email?.split('@')[0] ||
+        fallbackName,
+      fallbackName
+    );
+    const rawAvatar =
+      (typeof meta.avatar_url === 'string' && meta.avatar_url.trim()) ||
+      (typeof meta.picture === 'string' && meta.picture.trim()) ||
+      null;
+    const fallbackAvatar = sanitizeSafeImageUrl(rawAvatar);
+
     if (data) {
-      setProfile(data as Profile);
+      const existing = data as Profile & {
+        username?: string | null;
+        is_public?: boolean | null;
+      };
+      const patch: Record<string, unknown> = {};
+      if (!existing.full_name && fallbackName) {
+        patch.full_name = fallbackName;
+      }
+      if (!existing.avatar_url && fallbackAvatar) {
+        patch.avatar_url = fallbackAvatar;
+      }
+      if (!existing.username && fallbackUsername) {
+        patch.username = fallbackUsername;
+      }
+      if (Object.keys(patch).length > 0) {
+        const { data: updated } = await supabase
+          .from('profiles')
+          .update(patch)
+          .eq('id', authUser.id)
+          .select()
+          .maybeSingle();
+        if (updated) {
+          setProfile(updated as Profile);
+          return;
+        }
+      }
+      setProfile(existing);
       return;
     }
-
-    const fallbackName =
-      (authUser.user_metadata?.full_name as string | undefined) ||
-      authUser.email?.split('@')[0] ||
-      'Learner';
-    const fallbackAvatar =
-      (authUser.user_metadata?.avatar_url as string | undefined) ?? null;
 
     const { data: created } = await supabase
       .from('profiles')
       .upsert({
         id: authUser.id,
         full_name: fallbackName,
+        username: fallbackUsername,
         avatar_url: fallbackAvatar,
+        is_public: true,
       })
       .select()
       .single();

@@ -24,20 +24,38 @@ export interface JlptMilestoneTarget {
 export interface CommunityLearner {
   id: string;
   name: string;
+  username: string;
+  avatarUrl: string | null;
+  bannerUrl?: string | null;
+  bannerTheme?: string;
+  bio?: string;
+  jlptLevel?: string;
+  jlptTarget?: string;
   targetLanguage: string;
   rankTitle: string;
+  stageCode?: string;
   streak: number;
+  longestStreak?: number;
   totalHours: number;
+  totalMinutes?: number;
+  totalSessions?: number;
+  totalCards?: number;
   favoriteMedia: string;
+  isSelf?: boolean;
+  snapshot?: import('./profileMeta').PublicProfileSnapshot;
 }
 
 export interface CommunityFeedItem {
   id: string;
+  userId?: string;
   userName: string;
+  username?: string;
+  avatarUrl?: string | null;
   action: string;
   title: string;
   category: PrimaryMediaCategory;
   minutes: number;
+  cardsMined?: number;
   timeAgo: string;
 }
 
@@ -107,89 +125,6 @@ export const CURATED_MEDIA_CATALOG: CuratedMediaItem[] = [
   },
 ];
 
-export const COMMUNITY_LEADERBOARD: CommunityLearner[] = [
-  {
-    id: 'comm-1',
-    name: 'Raka Pratama',
-    targetLanguage: 'Japanese',
-    rankTitle: 'Tahap N2 · Mahir',
-    streak: 94,
-    totalHours: 1420.5,
-    favoriteMedia: 'Light Novel & Visual Novel',
-  },
-  {
-    id: 'comm-2',
-    name: 'Siti Aulia',
-    targetLanguage: 'Japanese',
-    rankTitle: 'Tahap N2 · Mahir',
-    streak: 61,
-    totalHours: 985.2,
-    favoriteMedia: 'Anime & Podcast',
-  },
-  {
-    id: 'comm-3',
-    name: 'Dimas Wijaya',
-    targetLanguage: 'Japanese',
-    rankTitle: 'Tahap N3 · Menengah',
-    streak: 38,
-    totalHours: 612.8,
-    favoriteMedia: 'Manga & Anki Mining',
-  },
-  {
-    id: 'comm-4',
-    name: 'Nadia Kusuma',
-    targetLanguage: 'Japanese',
-    rankTitle: 'Tahap N4 · Percakapan',
-    streak: 25,
-    totalHours: 348.4,
-    favoriteMedia: 'Anime & NHK Easy',
-  },
-  {
-    id: 'comm-5',
-    name: 'Fajar Nugroho',
-    targetLanguage: 'Japanese',
-    rankTitle: 'Tahap N5 · Dasar',
-    streak: 14,
-    totalHours: 146.0,
-    favoriteMedia: 'Anime Slice of Life',
-  },
-];
+export const COMMUNITY_LEADERBOARD: CommunityLearner[] = [];
 
-export const COMMUNITY_ACTIVITY_FEED: CommunityFeedItem[] = [
-  {
-    id: 'feed-1',
-    userName: 'Raka Pratama',
-    action: 'menamatkan bab baru',
-    title: 'Steins;Gate',
-    category: 'visual_novel',
-    minutes: 55,
-    timeAgo: '8 mnt lalu',
-  },
-  {
-    id: 'feed-2',
-    userName: 'Siti Aulia',
-    action: 'menonton tanpa subtitle',
-    title: 'Sousou no Frieren',
-    category: 'anime',
-    minutes: 48,
-    timeAgo: '23 mnt lalu',
-  },
-  {
-    id: 'feed-3',
-    userName: 'Dimas Wijaya',
-    action: 'membaca & mining +18 kartu',
-    title: 'Yotsuba&! Vol. 4',
-    category: 'manga',
-    minutes: 35,
-    timeAgo: '1 jam lalu',
-  },
-  {
-    id: 'feed-4',
-    userName: 'Nadia Kusuma',
-    action: 'menyelesaikan target harian',
-    title: 'Bocchi the Rock!',
-    category: 'anime',
-    minutes: 72,
-    timeAgo: '2 jam lalu',
-  },
-];
+export const COMMUNITY_ACTIVITY_FEED: CommunityFeedItem[] = [];

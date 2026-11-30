@@ -40,13 +40,14 @@ import {
   BANNER_IMAGE_PRESETS,
   compressAvatarFile,
   compressBannerFile,
+  fetchCommunityLeaderboard,
   getPublicProfileShareUrl,
   PROFILE_BANNER_THEMES,
   type ExtendedUserProfile,
   type ProfileBannerThemeId,
   type PublicProfileSnapshot,
 } from '../lib/profileMeta';
-import { COMMUNITY_LEADERBOARD } from '../lib/publicShowcase';
+import type { CommunityLearner } from '../lib/publicShowcase';
 import {
   getCategoryMeta,
   PRIMARY_CATEGORIES,
@@ -55,6 +56,7 @@ import {
 } from '../types';
 import { ActivityHeatmap } from './ActivityHeatmap';
 import { MediaCover } from './MediaCover';
+import { UserAvatar } from './UserAvatar';
 
 interface CatalogQuickItem {
   id: string;
@@ -69,6 +71,7 @@ interface ProfileDashboardSectionProps {
   snapshot: PublicProfileSnapshot;
   logs?: ImmersionLog[];
   isOwnProfile: boolean;
+  communityMembers?: CommunityLearner[];
   onSaveProfile?: (
     updated: ExtendedUserProfile
   ) => Promise<{ ok: boolean; error?: string }>;
@@ -81,6 +84,7 @@ export const ProfileDashboardSection: React.FC<
   snapshot,
   logs,
   isOwnProfile,
+  communityMembers,
   onSaveProfile,
   onInspectMember,
 }) => {
@@ -90,10 +94,30 @@ export const ProfileDashboardSection: React.FC<
   const [showQuickBgGallery, setShowQuickBgGallery] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<ExtendedUserProfile>(() => profile);
+  const [fetchedMembers, setFetchedMembers] = useState<CommunityLearner[]>([]);
+  const [loadingMembers, setLoadingMembers] = useState(false);
 
   useEffect(() => {
     setForm(profile);
   }, [profile]);
+
+  useEffect(() => {
+    if (communityMembers !== undefined) return;
+    let active = true;
+    setLoadingMembers(true);
+    void fetchCommunityLeaderboard(50)
+      .then((rows) => {
+        if (active) setFetchedMembers(rows);
+      })
+      .finally(() => {
+        if (active) setLoadingMembers(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [communityMembers]);
+
+  const membersList = communityMembers ?? fetchedMembers;
   const [bannerUrlInput, setBannerUrlInput] = useState('');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [appearance, setAppearance] = useState<AppearanceSettings>(
@@ -283,7 +307,6 @@ export const ProfileDashboardSection: React.FC<
   };
 
   const activeProfile = isEditing ? form : profile;
-  const avatarInitial = (activeProfile.full_name || 'U')[0].toUpperCase();
   const favDestination = activeProfile.favorite_media
     ? getCatalogMediaDestinations({
         title: activeProfile.favorite_media,
@@ -343,6 +366,7 @@ export const ProfileDashboardSection: React.FC<
               <img
                 src={activeProfile.banner_url!}
                 alt="Profile Banner"
+                referrerPolicy="no-referrer"
                 className="absolute inset-0 w-full h-full object-cover object-center"
               />
               <div className="absolute inset-0 bg-gradient-to-b from-slate-950/35 via-slate-950/15 to-slate-950/75" />
@@ -505,17 +529,14 @@ export const ProfileDashboardSection: React.FC<
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 relative z-10">
             <div className="flex flex-col sm:flex-row sm:items-start gap-4">
               <div className="relative group w-24 h-24 sm:w-28 sm:h-28 -mt-14 sm:-mt-16 rounded-2xl bg-white p-1.5 shadow-xl border border-slate-200 shrink-0">
-                {activeProfile.avatar_url ? (
-                  <img
-                    src={activeProfile.avatar_url}
-                    alt={activeProfile.full_name}
-                    className="w-full h-full rounded-xl object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full rounded-xl bg-gradient-to-br from-rose-500 to-rose-700 text-white flex items-center justify-center text-3xl font-extrabold">
-                    {avatarInitial}
-                  </div>
-                )}
+                <UserAvatar
+                  name={activeProfile.full_name}
+                  avatarUrl={activeProfile.avatar_url}
+                  sizeClass="w-full h-full"
+                  textSizeClass="text-3xl"
+                  ringClass=""
+                  roundedClass="rounded-xl"
+                />
 
                 {isOwnProfile && (
                   <button
@@ -1507,70 +1528,94 @@ export const ProfileDashboardSection: React.FC<
         </div>
       )}
 
-      {/* Community Directory: Inspect Other Learners' Profile Dashboards */}
+      {/* Community Directory: Inspect Other Learners' Real Profile Dashboards */}
       <div className="card-pro p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-rose-600" />
             <div>
               <h3 className="font-extrabold text-slate-900 text-sm">
-                Direktori Profil Pelajar Lain (Cek Dashboard Komunitas)
+                Direktori Profil Pelajar Aktif (Cek Dashboard Komunitas)
               </h3>
               <p className="text-xs text-slate-500">
-                Klik profil pelajar di bawah untuk melihat tampilan dashboard
-                publik, streak, dan media favorit mereka.
+                Data asli pengguna yang terhubung di database — klik untuk melihat
+                foto profil, streak, dan media favorit mereka.
               </p>
             </div>
           </div>
+          <span className="text-[11px] font-mono font-bold text-slate-500 shrink-0">
+            {membersList.length} Pelajar
+          </span>
         </div>
 
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {COMMUNITY_LEADERBOARD.map((member, idx) => {
-            const avatarUrl = AVATAR_PRESETS[idx % AVATAR_PRESETS.length].url;
-            return (
+        {loadingMembers && membersList.length === 0 ? (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {[1, 2, 3].map((i) => (
               <div
-                key={member.id}
-                className="p-3.5 rounded-xl bg-slate-50 hover:bg-rose-50/50 border border-slate-200/80 hover:border-rose-300 flex items-center justify-between gap-3 transition"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <img
-                    src={avatarUrl}
-                    alt={member.name}
-                    className="w-10 h-10 rounded-full shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <div className="text-xs font-extrabold text-slate-900 truncate">
-                      {member.name}
-                    </div>
-                    <div className="text-[11px] text-slate-500 truncate">
-                      {member.rankTitle}
-                    </div>
-                    <div className="text-[11px] font-mono text-rose-600 font-bold">
-                      {member.totalHours}j • {member.streak}h streak
+                key={i}
+                className="h-20 rounded-xl bg-slate-100/80 animate-pulse border border-slate-200/70"
+              />
+            ))}
+          </div>
+        ) : membersList.length === 0 ? (
+          <div className="p-6 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-200/70">
+            Belum ada profil publik lainnya yang terdaftar di database.
+          </div>
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {membersList.map((member) => {
+              const targetHandle = member.username || member.id;
+              return (
+                <div
+                  key={member.id}
+                  className="p-3.5 rounded-xl bg-slate-50 hover:bg-rose-50/50 border border-slate-200/80 hover:border-rose-300 flex items-center justify-between gap-3 transition"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <UserAvatar
+                      name={member.name}
+                      avatarUrl={member.avatarUrl}
+                      sizeClass="w-10 h-10"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-slate-900 truncate flex items-center gap-1.5">
+                        <span className="truncate">{member.name}</span>
+                        {member.stageCode && (
+                          <span className="px-1.5 py-0.2 rounded bg-rose-50 border border-rose-200 text-[9px] font-mono text-rose-700 shrink-0">
+                            {member.stageCode}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-500 truncate">
+                        @{member.username || 'learner'} • {member.favoriteMedia}
+                      </div>
+                      <div className="text-[11px] font-mono text-rose-600 font-bold">
+                        {member.totalHours.toLocaleString('id-ID')}j • {member.streak}h streak •{' '}
+                        {member.totalSessions ?? 0} sesi
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {onInspectMember ? (
-                  <button
-                    type="button"
-                    onClick={() => onInspectMember(member.id)}
-                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-600 hover:text-white border border-slate-200 text-[11px] font-bold text-rose-600 transition shrink-0 cursor-pointer"
-                  >
-                    Cek Profil
-                  </button>
-                ) : (
-                  <Link
-                    to={`/u/${member.id}`}
-                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-600 hover:text-white border border-slate-200 text-[11px] font-bold text-rose-600 transition shrink-0"
-                  >
-                    Cek Profil
-                  </Link>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                  {onInspectMember ? (
+                    <button
+                      type="button"
+                      onClick={() => onInspectMember(member.id)}
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-600 hover:text-white border border-slate-200 text-[11px] font-bold text-rose-600 transition shrink-0 cursor-pointer"
+                    >
+                      Cek Profil
+                    </button>
+                  ) : (
+                    <Link
+                      to={`/u/${encodeURIComponent(targetHandle)}`}
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-600 hover:text-white border border-slate-200 text-[11px] font-bold text-rose-600 transition shrink-0"
+                    >
+                      Cek Profil
+                    </Link>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
