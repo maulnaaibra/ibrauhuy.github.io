@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { SuwayomiBrowser } from './SuwayomiBrowser';
 import {
   DEFAULT_SOURCE_REPOS,
   fetchMangaDexChapters,
@@ -35,7 +36,7 @@ import {
   type SourceRepo,
 } from '../lib/browseCatalog';
 
-type BrowseTab = 'manga' | 'anime' | 'novel';
+type BrowseTab = 'manga' | 'anime' | 'novel' | 'extension';
 
 const NOVEL_LINKS = [
   { label: 'Epub.moe', url: 'https://epub.moe', note: 'Novel & light novel Jepang' },
@@ -70,11 +71,6 @@ export const BrowseSection: React.FC = () => {
   const [newRepoUrl, setNewRepoUrl] = useState('');
   const [newRepoName, setNewRepoName] = useState('');
   const [newRepoKind, setNewRepoKind] = useState<SourceRepo['kind']>('mixed');
-
-  useEffect(() => {
-    void loadPopular();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const loadPopular = async () => {
     setLoading(true);
@@ -274,6 +270,7 @@ export const BrowseSection: React.FC = () => {
               { id: 'manga', label: 'Manga', icon: BookOpen },
               { id: 'anime', label: 'Anime', icon: Tv },
               { id: 'novel', label: 'Novel', icon: BookOpen },
+              { id: 'extension', label: 'Extension', icon: Globe },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -299,7 +296,7 @@ export const BrowseSection: React.FC = () => {
           })}
         </div>
 
-        {tab !== 'novel' && (
+        {tab !== 'novel' && tab !== 'extension' && (
           <form
             className="flex items-center gap-1.5 w-full sm:w-auto"
             onSubmit={(e) => {
@@ -512,6 +509,8 @@ export const BrowseSection: React.FC = () => {
           )}
         </div>
       )}
+
+      {tab === 'extension' && <SuwayomiBrowser />}
 
       {tab === 'novel' && (
         <div className="space-y-3">
