@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { SuwayomiGuide } from './SuwayomiGuide';
 import {
   DEFAULT_SUWAYOMI_URL,
   checkSuwayomi,
@@ -52,6 +53,7 @@ export const SuwayomiBrowser: React.FC = () => {
     pages: string[];
   } | null>(null);
   const [readerLoading, setReaderLoading] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const connect = useCallback(async (url: string) => {
     setConnecting(true);
@@ -234,6 +236,13 @@ export const SuwayomiBrowser: React.FC = () => {
             />
             <button
               type="button"
+              onClick={() => setGuideOpen(true)}
+              className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-rose-300 text-[11px] font-bold text-slate-700 hover:text-rose-700 cursor-pointer"
+            >
+              Panduan
+            </button>
+            <button
+              type="button"
               onClick={() => void connect(baseUrl)}
               disabled={connecting}
               className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-rose-600 hover:text-white border border-slate-200 text-[11px] font-bold text-slate-700 inline-flex items-center gap-1 disabled:opacity-60 cursor-pointer"
@@ -310,6 +319,22 @@ export const SuwayomiBrowser: React.FC = () => {
             </button>
           </form>
         </div>
+
+        {connected === false && (
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[11px] text-rose-900 font-medium">
+              Belum tersambung ke Suwayomi. Pasang host-nya dulu (gratis) supaya
+              manga/novel dari extension bisa diputar.
+            </div>
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer"
+            >
+              Buka panduan instal
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
@@ -416,6 +441,16 @@ export const SuwayomiBrowser: React.FC = () => {
           Memuat halaman...
         </div>
       )}
+
+      <SuwayomiGuide
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        onUseHost={(url) => {
+          setBaseUrl(url);
+          setGuideOpen(false);
+          void connect(url);
+        }}
+      />
 
       {connected && (
         <div className="flex justify-end">
