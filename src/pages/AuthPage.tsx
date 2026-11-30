@@ -287,13 +287,15 @@ export const AuthPage: React.FC = () => {
         <div className="card-pro p-6 sm:p-7 space-y-5 animate-scale-in">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-500 to-rose-700 text-white flex items-center justify-center font-extrabold shadow-sm shadow-rose-500/25 shrink-0">
-                I
-              </div>
+              <img
+                src={`${import.meta.env.BASE_URL}philia-logo.svg`}
+                alt="Philia Tracker"
+                className="w-10 h-10 max-w-none rounded-full shadow-sm shadow-sky-500/25 shrink-0"
+              />
               <div>
                 <h1 className="text-lg font-extrabold text-slate-900 leading-tight">
                   {activeMode === 'signin'
-                    ? 'Masuk ke ImmersionTrack'
+                    ? 'Masuk ke Philia Tracker'
                     : activeMode === 'signup'
                       ? 'Buat Akun Baru'
                       : activeMode === 'forgot'

@@ -366,7 +366,7 @@ export interface PublicProfileSnapshot {
   }>;
 }
 
-const LOCAL_PROFILE_META_PREFIX = 'immersiontrack_profile_meta_v1_';
+const LOCAL_PROFILE_META_PREFIX = 'Philia Tracker_profile_meta_v1_';
 
 const BUILT_IN_PRESET_IMAGE_URLS = new Set<string>([
   ...AVATAR_PRESETS.map((p) => p.url),
@@ -1321,7 +1321,7 @@ export function buildPublicShowcaseFromRpc(
     banner_theme:
       PROFILE_BANNER_THEMES.find((t) => t.id === row.banner_theme)?.id ??
       'sakura-crimson',
-    bio: parsedBioTags.cleanBio || 'Pelajar aktif di ImmersionTrack.',
+    bio: parsedBioTags.cleanBio || 'Pelajar aktif di Philia Tracker.',
     jlpt_level: jlptLevel,
     jlpt_target:
       row.jlpt_target === 'N5' ||

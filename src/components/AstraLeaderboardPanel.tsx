@@ -52,7 +52,7 @@ const linkedPill = (username?: string | null) =>
     <Link
       to={`/u/${encodeURIComponent(username)}`}
       className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-white border border-rose-200 text-[10px] font-mono font-bold text-rose-700 hover:bg-rose-600 hover:text-white transition"
-      title="Buka profil ImmersionTrack"
+      title="Buka profil Philia Tracker"
     >
       @{username}
     </Link>
@@ -136,7 +136,7 @@ export const AstraLeaderboardPanel: React.FC<AstraLeaderboardPanelProps> = ({
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
                 The Philia Space community ranking — Terhubung dengan
-                ImmersionTrack.
+                Philia Tracker.
                 {lastSyncedAt ? ` Sinkron terakhir ${lastSyncedAt}.` : ''}
               </p>
             </div>
@@ -209,7 +209,7 @@ export const AstraLeaderboardPanel: React.FC<AstraLeaderboardPanelProps> = ({
         ) : (
           <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-medium text-slate-500">
-              Gabungan {combinedRows.length} pelajar: jam immersion ImmersionTrack
+              Gabungan {combinedRows.length} pelajar: jam immersion Philia Tracker
               + skor ujian & kartu dikenal dari astraJLPT.
             </p>
             <button
@@ -375,7 +375,7 @@ export const AstraLeaderboardPanel: React.FC<AstraLeaderboardPanelProps> = ({
                       </div>
                       <div className="text-[10px] text-slate-400">
                         {entry.source === 'linked_account'
-                          ? 'Dihubungkan dari profil ImmersionTrack'
+                          ? 'Dihubungkan dari profil Philia Tracker'
                           : 'astraJLPT • Philia Space'}
                       </div>
                     </div>
@@ -514,7 +514,7 @@ export const AstraLeaderboardPanel: React.FC<AstraLeaderboardPanelProps> = ({
                       </div>
                       <div className="text-[10px] font-mono text-slate-500">
                         {entry.source === 'linked_account'
-                          ? 'Kartu Anki dari ImmersionTrack'
+                          ? 'Kartu Anki dari Philia Tracker'
                           : 'astraJLPT • Philia Space'}
                       </div>
                     </div>

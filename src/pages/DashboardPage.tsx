@@ -182,7 +182,7 @@ const VALID_DASHBOARD_TABS: DashboardTab[] = [
   'activity',
   'devices',
 ];
-const ACTIVE_TAB_STORAGE_KEY = 'immersiontrack_active_tab_v1';
+const ACTIVE_TAB_STORAGE_KEY = 'Philia Tracker_active_tab_v1';
 
 function formatCompactHours(min: number): string {
   if (min > 0 && min < 6) {
@@ -1091,11 +1091,11 @@ export const DashboardPage: React.FC = () => {
         void runAutoAnkiSync();
       }
     };
-    window.addEventListener('immersiontrack:anki-settings', onSettingsChanged);
+    window.addEventListener('Philia Tracker:anki-settings', onSettingsChanged);
 
     return () => {
       clearInterval(timer);
-      window.removeEventListener('immersiontrack:anki-settings', onSettingsChanged);
+      window.removeEventListener('Philia Tracker:anki-settings', onSettingsChanged);
     };
   }, [user, companionStatus?.ok, companionSettings.url, handleSyncAnkiToday]);
 
@@ -1264,14 +1264,16 @@ export const DashboardPage: React.FC = () => {
               <Menu className="w-4 h-4" />
             </button>
 
-            <Link to="/" className="flex items-center gap-2 sm:gap-3 min-w-0 group">
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-rose-500 to-rose-700 flex items-center justify-center font-extrabold text-white shadow-sm shadow-rose-500/25 shrink-0">
-                I
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 sm:gap-2">
-                  <h1 className="font-extrabold text-sm sm:text-base leading-tight text-slate-900 group-hover:text-rose-600 transition-colors whitespace-nowrap">
-                    ImmersionTrack
+            <Link to="/" className="flex items-center gap-2 sm:gap-3 min-w-0 overflow-hidden group">
+              <img
+                src={`${import.meta.env.BASE_URL}philia-logo.svg`}
+                alt="Philia Tracker"
+                className="w-8 h-8 max-w-none rounded-full shadow-sm shadow-sky-500/25 shrink-0"
+              />
+              <div className="min-w-0 overflow-hidden">
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                  <h1 className="font-extrabold text-sm sm:text-base leading-tight text-slate-900 group-hover:text-rose-600 transition-colors truncate">
+                    Philia Tracker
                   </h1>
                   <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-[10px] font-mono text-rose-700 shrink-0">
                     {stats.stage.code}
@@ -1299,17 +1301,19 @@ export const DashboardPage: React.FC = () => {
               {isDarkTheme ? (
                 <>
                   <Moon className="w-3.5 h-3.5 text-rose-400" />
-                  <span className="hidden sm:inline">Tema Gelap</span>
+                  <span className="hidden xl:inline">Tema Gelap</span>
                 </>
               ) : (
                 <>
                   <Sun className="w-3.5 h-3.5 text-amber-500" />
-                  <span className="hidden sm:inline">Tema Terang</span>
+                  <span className="hidden xl:inline">Tema Terang</span>
                 </>
               )}
             </button>
 
-            <WallpaperNavbarButton />
+            <div className="hidden xl:block">
+              <WallpaperNavbarButton />
+            </div>
 
             <button
               type="button"
@@ -1326,7 +1330,7 @@ export const DashboardPage: React.FC = () => {
                   activeTab === 'leaderboard' ? 'text-white' : 'text-rose-600'
                 }`}
               />
-              <span className="hidden sm:inline">Leaderboard</span>
+              <span className="hidden lg:inline">Leaderboard</span>
               <span
                 className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] ${
                   activeTab === 'leaderboard'
@@ -1353,7 +1357,7 @@ export const DashboardPage: React.FC = () => {
 
             <span
               title="Data tersinkron dengan akun cloud Supabase"
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700"
+              className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700"
             >
               <Cloud className="w-3.5 h-3.5" />
               Cloud Synced
@@ -1931,7 +1935,7 @@ export const DashboardPage: React.FC = () => {
               <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200 overflow-x-auto">
                 {(
                   [
-                    { id: 'immersion', label: 'ImmersionTrack' },
+                    { id: 'immersion', label: 'Philia Tracker' },
                     { id: 'astra', label: 'astraJLPT • Philia Space' },
                     { id: 'combined', label: 'Gabungan' },
                   ] as const
@@ -1970,7 +1974,7 @@ export const DashboardPage: React.FC = () => {
               />
             )}
 
-            {/* ImmersionTrack native leaderboard */}
+            {/* Philia Tracker native leaderboard */}
             {leaderboardView === 'immersion' && (
               <>
             {/* Top 3 Podium Cards */}

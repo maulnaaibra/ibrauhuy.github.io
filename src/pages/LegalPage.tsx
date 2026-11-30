@@ -41,7 +41,7 @@ const TERMS_SECTIONS: LegalSection[] = [
   {
     heading: 'Penggunaan layanan',
     body: [
-      'ImmersionTrack adalah alat bantu pencatatan progres belajar bahasa. Kamu bertanggung jawab atas kebenaran data yang kamu masukkan dan atas keamanan akun Google yang kamu gunakan untuk masuk.',
+      'Philia Tracker adalah alat bantu pencatatan progres belajar bahasa. Kamu bertanggung jawab atas kebenaran data yang kamu masukkan dan atas keamanan akun Google yang kamu gunakan untuk masuk.',
     ],
   },
   {
@@ -85,7 +85,7 @@ export const LegalPage: React.FC = () => {
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/85 border border-rose-200 text-xs font-bold text-rose-700">
               <ShieldCheck className="w-3.5 h-3.5" />
-              ImmersionTrack • nihongotracker.my.id
+              Philia Tracker • nihongotracker.my.id
             </div>
             <h1 className="text-2xl font-extrabold text-slate-900">{title}</h1>
             <p className="text-xs font-medium text-slate-500">

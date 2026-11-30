@@ -380,15 +380,15 @@ export const DevicesSection: React.FC<DevicesSectionProps> = ({
   const handleDownloadQuickLauncher = () => {
     const batContent = [
       '@echo off',
-      'title ImmersionTrack Windows Companion Auto-Starter',
+      'title Philia Tracker Windows Companion Auto-Starter',
       'echo ========================================================',
-      'echo   Menyiapkan ImmersionTrack Windows Companion Agent v2.1',
+      'echo   Menyiapkan Philia Tracker Windows Companion Agent v2.1',
       'echo ========================================================',
       'set "REPO_AGENT=C:\\Users\\mmaul\\immersion-vite\\companion\\tracker-agent.mjs"',
       'set "REPO_VBS=C:\\Users\\mmaul\\immersion-vite\\companion\\start-hidden.vbs"',
       'set "STARTUP_DIR=%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"',
       'if exist "%REPO_VBS%" (',
-      '  copy /Y "%REPO_VBS%" "%STARTUP_DIR%\\ImmersionTrack-Companion.vbs" >nul',
+      '  copy /Y "%REPO_VBS%" "%STARTUP_DIR%\\Philia Tracker-Companion.vbs" >nul',
       '  wscript.exe "%REPO_VBS%"',
       '  echo [OK] Companion Agent dijalankan dan didaftarkan ke Windows Startup!',
       ') else (',
@@ -401,13 +401,13 @@ export const DevicesSection: React.FC<DevicesSectionProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'ImmersionTrack-Companion-Start.bat';
+    a.download = 'Philia Tracker-Companion-Start.bat';
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
     toast.success(
-      'File ImmersionTrack-Companion-Start.bat diunduh! Klik ganda file tersebut untuk menyalakan Agent.'
+      'File Philia Tracker-Companion-Start.bat diunduh! Klik ganda file tersebut untuk menyalakan Agent.'
     );
   };
 
@@ -583,7 +583,7 @@ export const DevicesSection: React.FC<DevicesSectionProps> = ({
     await installPrompt.prompt();
     const res = await installPrompt.userChoice;
     if (res.outcome === 'accepted') {
-      toast.success('ImmersionTrack diinstall ke perangkatmu!');
+      toast.success('Philia Tracker diinstall ke perangkatmu!');
       setInstallPrompt(null);
     }
   };
@@ -1661,7 +1661,7 @@ export const DevicesSection: React.FC<DevicesSectionProps> = ({
               <strong className="text-slate-900">Tips Install di HP:</strong> Di
               Chrome Android ketuk menu <strong>⋮ → Install app</strong>, atau
               di Safari iOS ketuk <strong>Share → Add to Home Screen</strong>{' '}
-              agar ImmersionTrack tampil full-screen seperti aplikasi native.
+              agar Philia Tracker tampil full-screen seperti aplikasi native.
             </div>
           )}
         </div>

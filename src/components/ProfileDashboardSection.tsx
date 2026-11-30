@@ -936,7 +936,7 @@ export const ProfileDashboardSection: React.FC<
               </div>
               <div className="text-[11px] text-slate-500">
                 Ganti gambar latar belakang utama di seluruh halaman website
-                ImmersionTrack
+                Philia Tracker
               </div>
             </div>
             <div className="flex items-center gap-2">

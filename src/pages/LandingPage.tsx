@@ -319,12 +319,12 @@ export const LandingPage: React.FC = () => {
 
       <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-slate-200/80 transition-colors pt-[env(safe-area-inset-top)]">
         <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 shrink-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               aria-label="Menu Navigasi Beranda"
-              className="md:hidden p-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 hover:text-rose-600 transition cursor-pointer shrink-0"
+              className="lg:hidden p-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 hover:text-rose-600 transition cursor-pointer shrink-0"
             >
               {mobileMenuOpen ? (
                 <X className="w-4 h-4" />
@@ -332,15 +332,17 @@ export const LandingPage: React.FC = () => {
                 <Menu className="w-4 h-4" />
               )}
             </button>
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-rose-500 to-rose-700 flex items-center justify-center font-extrabold text-white shadow-sm shadow-rose-500/25 shrink-0">
-              I
-            </div>
-            <span className="font-extrabold text-sm sm:text-base tracking-tight text-slate-900 truncate">
-              ImmersionTrack
+            <img
+              src={`${import.meta.env.BASE_URL}philia-logo.svg`}
+              alt="Philia Tracker"
+              className="w-8 h-8 max-w-none rounded-full shadow-sm shadow-sky-500/25 shrink-0"
+            />
+            <span className="hidden sm:inline font-extrabold text-sm sm:text-base tracking-tight text-slate-900 truncate">
+              Philia Tracker
             </span>
           </div>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-slate-600">
+          <nav className="hidden lg:flex items-center gap-6 text-sm font-semibold text-slate-600">
             <a href="#preview" className="hover:text-rose-600 transition-colors">
               Ringkasan
             </a>
@@ -388,7 +390,7 @@ export const LandingPage: React.FC = () => {
 
         {/* Mobile Navigation Dropdown */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-slate-200/80 px-4 py-3 space-y-2 bg-white/95 backdrop-blur-md">
+          <div className="lg:hidden border-t border-slate-200/80 px-4 py-3 space-y-2 bg-white/95 backdrop-blur-md">
             <div className="grid grid-cols-2 gap-1.5 text-xs font-bold">
               <a
                 href="#preview"
@@ -1169,11 +1171,13 @@ export const LandingPage: React.FC = () => {
       <footer className="border-t border-slate-200 bg-white/90 py-8 px-4 sm:px-6 relative z-10">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-semibold text-slate-500">
           <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-rose-500 to-rose-700 flex items-center justify-center font-extrabold text-white text-[11px]">
-              I
-            </div>
+            <img
+              src={`${import.meta.env.BASE_URL}philia-logo.svg`}
+              alt="Philia Tracker"
+              className="w-6 h-6 max-w-none rounded-full"
+            />
             <span className="font-extrabold text-slate-900">
-              ImmersionTrack
+              Philia Tracker
             </span>
             <span>• nihongotracker.my.id</span>
           </div>
@@ -1213,7 +1217,7 @@ export const LandingPage: React.FC = () => {
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-extrabold text-slate-900">
-                  {isSignUp ? 'Buat Akun ImmersionTrack' : 'Masuk ke Akun'}
+                  {isSignUp ? 'Buat Akun Philia Tracker' : 'Masuk ke Akun'}
                 </h2>
                 <p className="text-xs font-medium text-slate-500 mt-0.5">
                   Sinkronkan progresmu lintas perangkat lewat Supabase.
