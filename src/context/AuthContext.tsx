@@ -8,7 +8,13 @@ import React, {
 import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { DEMO_MODE_KEY } from '../lib/demoData';
-import { sanitizeSafeImageUrl, sanitizeUsername } from '../lib/profileMeta';
+import {
+  composeBioWithMetadataTags,
+  extractBioMetadataTags,
+  extractDiscordIdentityFromAuthMeta,
+  sanitizeSafeImageUrl,
+  sanitizeUsername,
+} from '../lib/profileMeta';
 import type { Profile } from '../types';
 
 interface AuthContextType {
@@ -50,15 +56,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     if (error) return;
 
     const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+    const provider =
+      typeof authUser.app_metadata?.provider === 'string'
+        ? authUser.app_metadata.provider
+        : authUser.identities?.some((id) => id.provider === 'discord')
+          ? 'discord'
+          : null;
+    const rawPhone =
+      (authUser.phone && authUser.phone.trim()) ||
+      (typeof meta.phone === 'string' && meta.phone.trim()) ||
+      (authUser.email?.startsWith('hp.') &&
+      authUser.email.endsWith('@phone.nihongotracker.my.id')
+        ? `+${authUser.email.slice(3).split('@')[0]}`
+        : null);
+    const emailLocal =
+      authUser.email &&
+      !authUser.email.endsWith('@phone.nihongotracker.my.id')
+        ? authUser.email.split('@')[0]
+        : '';
+    const discordMeta = extractDiscordIdentityFromAuthMeta(meta, provider);
+
     const rawName =
       (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
       (typeof meta.name === 'string' && meta.name.trim()) ||
-      authUser.email?.split('@')[0] ||
-      'Pelajar Immersion';
+      discordMeta.displayName ||
+      emailLocal ||
+      (rawPhone ? `Pelajar ${rawPhone.slice(-4)}` : 'Pelajar Immersion');
     const fallbackName = rawName.slice(0, 100);
     const fallbackUsername = sanitizeUsername(
       (typeof meta.username === 'string' && meta.username) ||
-        authUser.email?.split('@')[0] ||
+        emailLocal ||
+        discordMeta.displayName ||
         fallbackName,
       fallbackName
     );
@@ -71,6 +99,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     if (data) {
       const existing = data as Profile & {
         username?: string | null;
+        bio?: string | null;
+        phone?: string | null;
         is_public?: boolean | null;
       };
       const patch: Record<string, unknown> = {};
@@ -82,6 +112,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
       if (!existing.username && fallbackUsername) {
         patch.username = fallbackUsername;
+      }
+      if (!existing.phone && rawPhone) {
+        patch.phone = rawPhone.slice(0, 24);
+      }
+      const existingBioMeta = extractBioMetadataTags(existing.bio);
+      if (discordMeta.discordHandle && !existingBioMeta.discordHandle) {
+        patch.bio = composeBioWithMetadataTags(existingBioMeta.cleanBio, {
+          discordHandle: discordMeta.discordHandle,
+          astraDisplayName:
+            existingBioMeta.astraDisplayName || discordMeta.displayName,
+          astraExam: existingBioMeta.astraExam,
+        });
       }
       if (Object.keys(patch).length > 0) {
         const { data: updated } = await supabase
@@ -99,12 +141,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
 
+    const initialBio = discordMeta.discordHandle
+      ? composeBioWithMetadataTags('', {
+          discordHandle: discordMeta.discordHandle,
+          astraDisplayName: discordMeta.displayName,
+        })
+      : undefined;
+
     const { data: created } = await supabase
       .from('profiles')
       .upsert({
         id: authUser.id,
         full_name: fallbackName,
         username: fallbackUsername,
+        ...(rawPhone ? { phone: rawPhone.slice(0, 24) } : {}),
+        ...(initialBio ? { bio: initialBio } : {}),
         avatar_url: fallbackAvatar,
         is_public: true,
       })

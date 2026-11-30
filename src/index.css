@@ -582,8 +582,10 @@ html[data-theme="dark"] :is(#root, [data-mobile-bottom-nav="true"], [data-mobile
 html[data-theme="dark"] :is(#root, [data-mobile-bottom-nav="true"], [data-mobile-drawer="true"]) .bg-slate-50\/80:not(.jp-color-swatch),
 html[data-theme="dark"] :is(#root, [data-mobile-bottom-nav="true"], [data-mobile-drawer="true"]) .bg-slate-50\/90:not(.jp-color-swatch),
 html[data-theme="dark"] :is(#root, [data-mobile-bottom-nav="true"], [data-mobile-drawer="true"]) .bg-slate-100:not(.jp-color-swatch),
+html[data-theme="dark"] :is(#root, [data-mobile-bottom-nav="true"], [data-mobile-drawer="true"]) .bg-slate-100\/80:not(.jp-color-swatch),
 html[data-theme="dark"] :is(#root, [data-mobile-bottom-nav="true"], [data-mobile-drawer="true"]) .bg-slate-100\/90:not(.jp-color-swatch),
-html[data-theme="dark"] :is(#root, [data-mobile-bottom-nav="true"], [data-mobile-drawer="true"]) .bg-slate-200:not(.jp-color-swatch) {
+html[data-theme="dark"] :is(#root, [data-mobile-bottom-nav="true"], [data-mobile-drawer="true"]) .bg-slate-200:not(.jp-color-swatch),
+html[data-theme="dark"] :is(#root, [data-mobile-bottom-nav="true"], [data-mobile-drawer="true"]) .bg-slate-200\/70:not(.jp-color-swatch) {
   background-color: rgba(var(--app-inner-rgb, 20, 31, 47), var(--app-inner-alpha, 0.60)) !important;
   color: var(--app-ink-primary, #e6edf6) !important;
 }

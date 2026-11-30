@@ -43,6 +43,9 @@ const resolvedKey = isValidSupabaseConfig(envUrl, envKey)
   ? envKey
   : DEFAULT_SUPABASE_ANON_KEY;
 
+export const SUPABASE_URL: string = resolvedUrl;
+export const SUPABASE_ANON_KEY: string = resolvedKey;
+
 export const isSupabaseConfigured: boolean = isValidSupabaseConfig(
   resolvedUrl,
   resolvedKey

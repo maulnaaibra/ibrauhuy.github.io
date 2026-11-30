@@ -21,6 +21,15 @@ export interface JlptMilestoneTarget {
   hours: number;
 }
 
+export interface AstraExamSummary {
+  level: 'N5' | 'N4' | 'N3' | 'N2' | 'N1';
+  correct: number;
+  total: number;
+  percentage: number;
+  durationText: string;
+  date: string;
+}
+
 export interface CommunityLearner {
   id: string;
   name: string;
@@ -29,6 +38,9 @@ export interface CommunityLearner {
   bannerUrl?: string | null;
   bannerTheme?: string;
   bio?: string;
+  discordHandle?: string | null;
+  astraDisplayName?: string | null;
+  astraExam?: AstraExamSummary | null;
   jlptLevel?: string;
   jlptTarget?: string;
   targetLanguage: string;
@@ -44,6 +56,8 @@ export interface CommunityLearner {
   isSelf?: boolean;
   snapshot?: import('./profileMeta').PublicProfileSnapshot;
 }
+
+export type CommunityLeaderboardEntry = CommunityLearner;
 
 export interface CommunityFeedItem {
   id: string;

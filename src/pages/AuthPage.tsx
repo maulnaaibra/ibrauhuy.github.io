@@ -11,16 +11,26 @@ import {
   KeyRound,
   Lock,
   Mail,
+  Phone,
   ShieldCheck,
   User as UserIcon,
-  Zap,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import {
+  validateAndNormalizeEmail,
+  validateAndNormalizePhone,
+} from '../lib/authValidation';
+import {
+  signInWithPhoneOrFallback,
+  signUpWithPhoneOrFallback,
+} from '../lib/phoneAuth';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
+import { DiscordSignInButton } from '../components/DiscordSignInButton';
 import { useAuth } from '../context/AuthContext';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset';
+type LoginMethod = 'email' | 'phone';
 
 export const AuthPage: React.FC = () => {
   const {
@@ -47,8 +57,10 @@ export const AuthPage: React.FC = () => {
   const activeMode: AuthMode = passwordRecoveryMode ? 'reset' : mode;
   const isCallbackRoute = location.pathname.endsWith('/auth/callback');
 
+  const [loginMethod, setLoginMethod] = useState<LoginMethod>('email');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -137,38 +149,94 @@ export const AuthPage: React.FC = () => {
 
     try {
       if (activeMode === 'signin') {
-        const { error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (error) throw error;
+        if (loginMethod === 'phone') {
+          const phoneRes = validateAndNormalizePhone(phone);
+          if (!phoneRes.valid) {
+            throw new Error(phoneRes.error || 'Nomor telepon tidak valid.');
+          }
+          const res = await signInWithPhoneOrFallback({
+            e164: phoneRes.e164,
+            syntheticEmail: phoneRes.syntheticEmail,
+            password,
+          });
+          if (res.error) throw res.error;
+        } else {
+          const emailRes = await validateAndNormalizeEmail(email, false);
+          if (!emailRes.valid) {
+            throw new Error(emailRes.error || 'Email tidak valid.');
+          }
+          const { error } = await supabase.auth.signInWithPassword({
+            email: emailRes.email,
+            password,
+          });
+          if (error) throw error;
+        }
         toast.success('Berhasil masuk!');
         navigate(fromPath, { replace: true });
       } else if (activeMode === 'signup') {
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}auth/callback`,
-            data: {
-              full_name: fullName.trim() || email.split('@')[0],
-            },
-          },
-        });
-        if (error) throw error;
-        if (data.session) {
-          toast.success('Akun dibuat dan langsung masuk!');
-          navigate(fromPath, { replace: true });
+        if (loginMethod === 'phone') {
+          if (fullName.trim().length < 2) {
+            throw new Error(
+              'Masukkan nama tampilan minimal 2 karakter agar profil Anda tampil di leaderboard.'
+            );
+          }
+          const phoneRes = validateAndNormalizePhone(phone);
+          if (!phoneRes.valid) {
+            throw new Error(phoneRes.error || 'Nomor telepon tidak valid.');
+          }
+          const res = await signUpWithPhoneOrFallback({
+            e164: phoneRes.e164,
+            syntheticEmail: phoneRes.syntheticEmail,
+            password,
+            fullName: fullName.trim(),
+          });
+          if (res.error) throw res.error;
+          if (res.hasSession) {
+            toast.success('Akun nomor telepon dibuat dan langsung masuk!');
+            navigate(fromPath, { replace: true });
+          } else {
+            toast.success(
+              'Akun dibuat! Silakan masuk dengan nomor telepon dan password Anda.'
+            );
+            setMode('signin');
+          }
         } else {
-          toast.success(
-            'Akun dibuat! Cek kotak masuk email Anda untuk konfirmasi.'
-          );
-          setMode('signin');
+          const emailRes = await validateAndNormalizeEmail(email, true);
+          if (!emailRes.valid) {
+            throw new Error(emailRes.error || 'Email tidak valid.');
+          }
+          const { data, error } = await supabase.auth.signUp({
+            email: emailRes.email,
+            password,
+            options: {
+              emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}auth/callback`,
+              data: {
+                full_name: fullName.trim() || emailRes.email.split('@')[0],
+              },
+            },
+          });
+          if (error) throw error;
+          if (data.session) {
+            toast.success('Akun dibuat dan langsung masuk!');
+            navigate(fromPath, { replace: true });
+          } else {
+            toast.success(
+              'Link verifikasi telah dikirim ke email Anda. Silakan buka inbox/spam dan klik link konfirmasi untuk mengaktifkan akun.'
+            );
+            setMode('signin');
+          }
         }
       } else if (activeMode === 'forgot') {
-        const { error } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}login?mode=reset`,
-        });
+        const emailRes = await validateAndNormalizeEmail(email, false);
+        if (!emailRes.valid) {
+          throw new Error(emailRes.error || 'Email tidak valid.');
+        }
+        const { error } = await supabase.auth.resetPasswordForEmail(
+          emailRes.email,
+          {
+            redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}login?mode=reset`,
+          }
+        );
         if (error) throw error;
         toast.success('Link reset password telah dikirim ke email Anda.');
         setMode('signin');
@@ -239,38 +307,61 @@ export const AuthPage: React.FC = () => {
                 </p>
               </div>
             </div>
-            {isSupabaseConfigured && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700 shrink-0">
-                <ShieldCheck className="w-3 h-3" />
-                Cloud Siap
-              </span>
-            )}
           </div>
 
           {(activeMode === 'signin' || activeMode === 'signup') && (
-            <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 border border-slate-200">
-              <button
-                type="button"
-                onClick={() => setMode('signin')}
-                className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  activeMode === 'signin'
-                    ? 'bg-gradient-to-r from-rose-600 to-rose-700 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Masuk Akun
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('signup')}
-                className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  activeMode === 'signup'
-                    ? 'bg-gradient-to-r from-rose-600 to-rose-700 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Daftar Baru
-              </button>
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setMode('signin')}
+                  className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    activeMode === 'signin'
+                      ? 'bg-gradient-to-r from-rose-600 to-rose-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Masuk Akun
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('signup')}
+                  className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    activeMode === 'signup'
+                      ? 'bg-gradient-to-r from-rose-600 to-rose-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Daftar Baru
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100/80 border border-slate-200/80">
+                <button
+                  type="button"
+                  onClick={() => setLoginMethod('email')}
+                  className={`py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    loginMethod === 'email'
+                      ? 'bg-gradient-to-r from-rose-600 to-rose-700 text-white shadow-xs'
+                      : 'text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>Email</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLoginMethod('phone')}
+                  className={`py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    loginMethod === 'phone'
+                      ? 'bg-gradient-to-r from-rose-600 to-rose-700 text-white shadow-xs'
+                      : 'text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  <span>Nomor Telepon</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -280,6 +371,7 @@ export const AuthPage: React.FC = () => {
                 <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                 <input
                   type="text"
+                  required={loginMethod === 'phone'}
                   placeholder="Nama Tampilan (misal: Maulana)"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
@@ -288,19 +380,32 @@ export const AuthPage: React.FC = () => {
               </div>
             )}
 
-            {activeMode !== 'reset' && (
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                <input
-                  type="email"
-                  required
-                  placeholder="Alamat Email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-medium text-slate-900 focus:outline-none focus:border-rose-500 focus:bg-white transition"
-                />
-              </div>
-            )}
+            {activeMode !== 'reset' &&
+              (loginMethod === 'phone' && activeMode !== 'forgot' ? (
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                  <input
+                    type="tel"
+                    required
+                    placeholder="Nomor Telepon / WA (contoh: 081234567890)"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-medium text-slate-900 focus:outline-none focus:border-rose-500 focus:bg-white transition"
+                  />
+                </div>
+              ) : (
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                  <input
+                    type="email"
+                    required
+                    placeholder="Alamat Email Asli (Gmail, Yahoo, dll.)"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-medium text-slate-900 focus:outline-none focus:border-rose-500 focus:bg-white transition"
+                  />
+                </div>
+              ))}
 
             {activeMode !== 'forgot' && (
               <div className="relative">
@@ -336,7 +441,7 @@ export const AuthPage: React.FC = () => {
               </div>
             )}
 
-            {activeMode === 'signin' && (
+            {activeMode === 'signin' && loginMethod === 'email' && (
               <div className="flex justify-end">
                 <button
                   type="button"
@@ -353,13 +458,16 @@ export const AuthPage: React.FC = () => {
               disabled={submitting}
               className="btn-crimson w-full py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
-              <Zap className="w-4 h-4" />
               {submitting
                 ? 'Memproses...'
                 : activeMode === 'signin'
-                  ? 'Masuk dengan Email'
+                  ? loginMethod === 'phone'
+                    ? 'Masuk dengan Nomor Telepon'
+                    : 'Masuk dengan Email'
                   : activeMode === 'signup'
-                    ? 'Daftar & Langsung Masuk'
+                    ? loginMethod === 'phone'
+                      ? 'Daftar dengan Nomor Telepon'
+                      : 'Daftar dengan Email'
                     : activeMode === 'forgot'
                       ? 'Kirim Link Reset Password'
                       : 'Simpan Password Baru'}
@@ -375,6 +483,10 @@ export const AuthPage: React.FC = () => {
               </div>
 
               <GoogleSignInButton
+                onSuccess={() => navigate(fromPath, { replace: true })}
+                disabled={submitting}
+              />
+              <DiscordSignInButton
                 onSuccess={() => navigate(fromPath, { replace: true })}
                 disabled={submitting}
               />

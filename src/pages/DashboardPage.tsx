@@ -14,6 +14,7 @@ import {
   Home,
   LayoutDashboard,
   Library,
+  Link2,
   LogOut,
   Menu,
   MonitorSmartphone,
@@ -48,6 +49,13 @@ import {
   type RpcPublicProfileShowcase,
 } from '../lib/profileMeta';
 import { ProfileDashboardSection } from '../components/ProfileDashboardSection';
+import { AstraLeaderboardPanel } from '../components/AstraLeaderboardPanel';
+import { AstraConnectModal } from '../components/AstraConnectModal';
+import {
+  buildUnifiedAstraData,
+  loadAstraSyncStore,
+  type AstraSyncStore,
+} from '../lib/astraLeaderboard';
 import type { CommunityFeedItem, CommunityLearner } from '../lib/publicShowcase';
 import { loadUserGoals, saveUserGoals } from '../lib/demoData';
 import { UserAvatar } from '../components/UserAvatar';
@@ -236,6 +244,13 @@ export const DashboardPage: React.FC = () => {
   const [communityMembers, setCommunityMembers] = useState<CommunityLearner[]>([]);
   const [communityFeed, setCommunityFeed] = useState<CommunityFeedItem[]>([]);
   const [loadingLeaderboard, setLoadingLeaderboard] = useState(true);
+  const [leaderboardView, setLeaderboardView] = useState<
+    'immersion' | 'astra' | 'combined'
+  >('immersion');
+  const [astraStore, setAstraStore] = useState<AstraSyncStore>(() =>
+    loadAstraSyncStore()
+  );
+  const [astraModalOpen, setAstraModalOpen] = useState(false);
   const [inspectedRemoteSnapshot, setInspectedRemoteSnapshot] =
     useState<PublicProfileSnapshot | null>(null);
   const [extProfileOverride, setExtProfileOverride] =
@@ -816,6 +831,9 @@ export const DashboardPage: React.FC = () => {
         ownExtProfile.favorite_media ||
         stats.recentMedia[0]?.title ||
         'Belum ada media',
+      discordHandle: ownExtProfile.discord_handle || null,
+      astraDisplayName: ownExtProfile.astra_display_name || null,
+      astraExam: ownExtProfile.astra_exam ?? null,
       isSelf: true,
       snapshot: ownSnapshot,
     };
@@ -831,6 +849,21 @@ export const DashboardPage: React.FC = () => {
         (b.totalSessions ?? 0) - (a.totalSessions ?? 0)
     );
   }, [user, ownExtProfile, logs, stats, communityMembers]);
+
+  const astraData = useMemo(
+    () => buildUnifiedAstraData(rankedLeaderboard, astraStore),
+    [rankedLeaderboard, astraStore]
+  );
+
+  const astraLastSyncedLabel = useMemo(() => {
+    if (!astraStore.updatedAt) return '';
+    const d = new Date(astraStore.updatedAt);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleString('id-ID', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+  }, [astraStore.updatedAt]);
 
   const handleSaveLog = async (payload: {
     title: string;
@@ -1877,6 +1910,53 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
 
+            {/* Platform & astraJLPT Integration Bar */}
+            <div className="card-pro p-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200 overflow-x-auto">
+                {(
+                  [
+                    { id: 'immersion', label: 'ImmersionTrack' },
+                    { id: 'astra', label: 'astraJLPT • Philia Space' },
+                    { id: 'combined', label: 'Gabungan' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setLeaderboardView(item.id)}
+                    className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition cursor-pointer ${
+                      leaderboardView === item.id
+                        ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+                        : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setAstraModalOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-[#5865F2]/10 hover:bg-[#5865F2] border border-[#5865F2]/30 text-[11px] font-bold text-[#4752C4] hover:text-white inline-flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                Hubungkan Discord / astraJLPT
+              </button>
+            </div>
+
+            {leaderboardView !== 'immersion' && (
+              <AstraLeaderboardPanel
+                view={leaderboardView}
+                data={astraData}
+                users={rankedLeaderboard}
+                lastSyncedAt={astraLastSyncedLabel}
+                onOpenConnect={() => setAstraModalOpen(true)}
+              />
+            )}
+
+            {/* ImmersionTrack native leaderboard */}
+            {leaderboardView === 'immersion' && (
+              <>
             {/* Top 3 Podium Cards */}
             {rankedLeaderboard.length > 0 && (
               <div className="grid md:grid-cols-3 gap-4">
@@ -2157,6 +2237,8 @@ export const DashboardPage: React.FC = () => {
                 )}
               </div>
             </div>
+              </>
+            )}
           </div>
         ) : activeTab === 'profile' ? (
           <div key="tab-profile" className="space-y-4 animate-tab-in">
@@ -2312,6 +2394,14 @@ export const DashboardPage: React.FC = () => {
           setInitialCatalogTitle(title);
           setActiveTab('catalog');
         }}
+      />
+
+      <AstraConnectModal
+        open={astraModalOpen}
+        profile={ownExtProfile}
+        onClose={() => setAstraModalOpen(false)}
+        onSave={handleSaveProfileMeta}
+        onStoreChange={setAstraStore}
       />
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}

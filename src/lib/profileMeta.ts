@@ -1,5 +1,9 @@
 import { compressImageToDataUrl } from './appearance';
-import type { CommunityFeedItem, CommunityLearner } from './publicShowcase';
+import type {
+  AstraExamSummary,
+  CommunityFeedItem,
+  CommunityLearner,
+} from './publicShowcase';
 import { supabase } from './supabase';
 import {
   getCategoryMeta,
@@ -305,6 +309,8 @@ export interface ExtendedUserProfile {
   favorite_category: PrimaryMediaCategory;
   location: string;
   discord_handle: string;
+  astra_display_name?: string;
+  astra_exam?: AstraExamSummary | null;
   target_language: string;
   daily_goal_minutes: number;
   is_public: boolean;
@@ -422,6 +428,126 @@ export function sanitizeUsername(raw: string, fallbackName?: string): string {
   return base || 'learner';
 }
 
+const BIO_DISCORD_TAG_RE = /\[dc:([^\]\n]{1,64})\]/i;
+const BIO_ASTRA_NAME_TAG_RE = /\[astra:([^\]\n]{1,64})\]/i;
+const BIO_ASTRA_EXAM_TAG_RE =
+  /\[astra_exam:(N[1-5]):(\d+)\/(\d+):(\d+:\d{2}(?::\d{2})?):(\d{4}-\d{2}-\d{2})\]/i;
+
+export function extractBioMetadataTags(rawBio?: string | null): {
+  cleanBio: string;
+  discordHandle: string;
+  astraDisplayName: string;
+  astraExam: AstraExamSummary | null;
+} {
+  const source = typeof rawBio === 'string' ? rawBio : '';
+  const dcMatch = source.match(BIO_DISCORD_TAG_RE);
+  const astraNameMatch = source.match(BIO_ASTRA_NAME_TAG_RE);
+  const astraExamMatch = source.match(BIO_ASTRA_EXAM_TAG_RE);
+
+  let astraExam: AstraExamSummary | null = null;
+  if (astraExamMatch) {
+    const level = astraExamMatch[1].toUpperCase() as AstraExamSummary['level'];
+    const correct = Math.max(0, Number(astraExamMatch[2]) || 0);
+    const total = Math.max(1, Number(astraExamMatch[3]) || 1);
+    const percentage = Math.min(100, Math.round((correct / total) * 100));
+    astraExam = {
+      level,
+      correct,
+      total,
+      percentage,
+      durationText: astraExamMatch[4],
+      date: astraExamMatch[5],
+    };
+  }
+
+  const cleanBio = source
+    .replace(BIO_DISCORD_TAG_RE, '')
+    .replace(BIO_ASTRA_NAME_TAG_RE, '')
+    .replace(BIO_ASTRA_EXAM_TAG_RE, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  return {
+    cleanBio,
+    discordHandle: dcMatch ? dcMatch[1].trim() : '',
+    astraDisplayName: astraNameMatch ? astraNameMatch[1].trim() : '',
+    astraExam,
+  };
+}
+
+export function composeBioWithMetadataTags(
+  cleanBio: string,
+  meta: {
+    discordHandle?: string;
+    astraDisplayName?: string;
+    astraExam?: AstraExamSummary | null;
+  }
+): string {
+  const stripped = extractBioMetadataTags(cleanBio).cleanBio;
+  const tags: string[] = [];
+  const dc = (meta.discordHandle || '').replace(/[\[\]\r\n]/g, '').trim().slice(0, 48);
+  const astra = (meta.astraDisplayName || '')
+    .replace(/[\[\]\r\n]/g, '')
+    .trim()
+    .slice(0, 48);
+  if (dc) tags.push(`[dc:${dc}]`);
+  if (astra) tags.push(`[astra:${astra}]`);
+  if (meta.astraExam) {
+    const ex = meta.astraExam;
+    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(ex.date)
+      ? ex.date
+      : new Date().toISOString().slice(0, 10);
+    const safeDur = /^\d+:\d{2}(?::\d{2})?$/.test(ex.durationText)
+      ? ex.durationText
+      : '0:00';
+    tags.push(
+      `[astra_exam:${ex.level}:${Math.max(0, Math.round(ex.correct))}/${Math.max(1, Math.round(ex.total))}:${safeDur}:${safeDate}]`
+    );
+  }
+  const suffix = tags.length > 0 ? ` ${tags.join(' ')}` : '';
+  const maxBodyLen = Math.max(40, 500 - suffix.length);
+  const body = stripped.slice(0, maxBodyLen).trim();
+  return `${body}${suffix}`.trim().slice(0, 500);
+}
+
+export function extractDiscordIdentityFromAuthMeta(
+  authMeta?: Record<string, unknown> | null,
+  provider?: string | null
+): { discordHandle: string; displayName: string } {
+  const meta = (authMeta ?? {}) as Record<string, unknown>;
+  const customClaims =
+    meta.custom_claims && typeof meta.custom_claims === 'object'
+      ? (meta.custom_claims as Record<string, unknown>)
+      : {};
+  const explicit =
+    typeof meta.discord_handle === 'string' ? meta.discord_handle.trim() : '';
+  if (explicit) {
+    return {
+      discordHandle: explicit,
+      displayName:
+        (typeof meta.astra_display_name === 'string' &&
+          meta.astra_display_name.trim()) ||
+        (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+        explicit.replace(/^@/, ''),
+    };
+  }
+  if (provider === 'discord') {
+    const handle =
+      (typeof customClaims.global_name === 'string' &&
+        customClaims.global_name.trim()) ||
+      (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+      (typeof meta.name === 'string' && meta.name.trim()) ||
+      (typeof meta.preferred_username === 'string' &&
+        meta.preferred_username.trim()) ||
+      '';
+    return {
+      discordHandle: handle ? (handle.startsWith('@') ? handle : `@${handle}`) : '',
+      displayName: handle,
+    };
+  }
+  return { discordHandle: '', displayName: '' };
+}
+
 export function loadExtendedProfileMeta(
   userId: string,
   baseProfile: Profile | null,
@@ -439,6 +565,19 @@ export function loadExtendedProfileMeta(
   }
 
   const meta = (authMeta ?? {}) as Record<string, unknown>;
+  const rowBioRaw =
+    (baseProfile as (Profile & { bio?: string | null }) | null)?.bio ?? '';
+  const bioParsed = extractBioMetadataTags(rowBioRaw);
+  const metaDiscord = extractDiscordIdentityFromAuthMeta(
+    meta,
+    typeof meta.provider === 'string' ? meta.provider : null
+  );
+
+  const emailLocal =
+    userEmail && !userEmail.endsWith('@phone.nihongotracker.my.id')
+      ? userEmail.split('@')[0]
+      : '';
+
   const metaFullName =
     (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
     (typeof meta.name === 'string' && meta.name.trim()) ||
@@ -447,13 +586,13 @@ export function loadExtendedProfileMeta(
     baseProfile?.full_name?.trim() ||
     cached.full_name?.trim() ||
     metaFullName ||
-    userEmail?.split('@')[0] ||
+    emailLocal ||
     'Pelajar Immersion';
 
   const username = sanitizeUsername(
     cached.username ||
       (typeof meta.username === 'string' ? meta.username : '') ||
-      userEmail?.split('@')[0] ||
+      emailLocal ||
       fullName
   );
 
@@ -461,6 +600,11 @@ export function loadExtendedProfileMeta(
     (typeof meta.avatar_url === 'string' && meta.avatar_url.trim()) ||
     (typeof meta.picture === 'string' && meta.picture.trim()) ||
     null;
+
+  const metaAstraExam =
+    meta.astra_exam && typeof meta.astra_exam === 'object'
+      ? (meta.astra_exam as AstraExamSummary)
+      : null;
 
   return {
     id: userId,
@@ -483,9 +627,13 @@ export function loadExtendedProfileMeta(
       (meta.banner_theme as ProfileBannerThemeId | undefined) ||
       'sakura-crimson',
     bio:
-      cached.bio ??
-      (typeof meta.bio === 'string' ? meta.bio : '') ??
-      'Belajar bahasa Jepang setiap hari melalui immersion anime, novel, dan Anki.',
+      cached.bio !== undefined
+        ? extractBioMetadataTags(cached.bio).cleanBio
+        : bioParsed.cleanBio ||
+          (typeof meta.bio === 'string'
+            ? extractBioMetadataTags(meta.bio).cleanBio
+            : '') ||
+          'Belajar bahasa Jepang setiap hari melalui immersion anime, novel, dan Anki.',
     jlpt_level: normalizeJlptLevelSetting(cached.jlpt_level ?? meta.jlpt_level),
     jlpt_target:
       cached.jlpt_target ||
@@ -504,9 +652,19 @@ export function loadExtendedProfileMeta(
       (typeof meta.location === 'string' ? meta.location : '') ??
       'Indonesia',
     discord_handle:
-      cached.discord_handle ??
-      (typeof meta.discord_handle === 'string' ? meta.discord_handle : '') ??
+      cached.discord_handle ||
+      bioParsed.discordHandle ||
+      metaDiscord.discordHandle ||
       '',
+    astra_display_name:
+      cached.astra_display_name ||
+      bioParsed.astraDisplayName ||
+      (typeof meta.astra_display_name === 'string'
+        ? meta.astra_display_name
+        : '') ||
+      metaDiscord.displayName ||
+      '',
+    astra_exam: cached.astra_exam ?? bioParsed.astraExam ?? metaAstraExam ?? null,
     target_language:
       baseProfile?.target_language ||
       cached.target_language ||
@@ -531,6 +689,7 @@ export async function saveExtendedProfileMeta(
     next.banner_url === 'none'
       ? 'none'
       : sanitizeSafeImageUrl(next.banner_url);
+  const cleanBioText = extractBioMetadataTags(next.bio).cleanBio.slice(0, 360);
 
   const cleaned: ExtendedUserProfile = {
     ...next,
@@ -539,10 +698,12 @@ export async function saveExtendedProfileMeta(
     username: sanitizeUsername(next.username, next.full_name),
     avatar_url: safeAvatar,
     banner_url: safeBanner,
-    bio: next.bio.trim().slice(0, 500),
+    bio: cleanBioText,
     favorite_media: next.favorite_media.trim().slice(0, 160),
     location: next.location.trim().slice(0, 80),
     discord_handle: next.discord_handle.trim().slice(0, 64),
+    astra_display_name: (next.astra_display_name || '').trim().slice(0, 64),
+    astra_exam: next.astra_exam ?? null,
     target_language: next.target_language.trim().slice(0, 40) || 'Japanese',
     daily_goal_minutes: Math.max(
       5,
@@ -559,6 +720,12 @@ export async function saveExtendedProfileMeta(
     // ignore storage errors
   }
 
+  const storedBioWithTags = composeBioWithMetadataTags(cleaned.bio, {
+    discordHandle: cleaned.discord_handle,
+    astraDisplayName: cleaned.astra_display_name,
+    astraExam: cleaned.astra_exam,
+  });
+
   // 1. Update core columns in public.profiles
   const { error: profileErr } = await supabase.from('profiles').upsert({
     id: userId,
@@ -573,7 +740,7 @@ export async function saveExtendedProfileMeta(
     .from('profiles')
     .update({
       username: cleaned.username,
-      bio: cleaned.bio,
+      bio: storedBioWithTags,
       jlpt_level: cleaned.jlpt_level,
       jlpt_target: cleaned.jlpt_target,
       favorite_media: cleaned.favorite_media,
@@ -618,6 +785,8 @@ export async function saveExtendedProfileMeta(
         favorite_category: cleaned.favorite_category,
         location: cleaned.location,
         discord_handle: cleaned.discord_handle,
+        astra_display_name: cleaned.astra_display_name || undefined,
+        astra_exam: cleaned.astra_exam ?? undefined,
         target_language: cleaned.target_language,
         daily_goal_minutes: cleaned.daily_goal_minutes,
         is_public: cleaned.is_public,
@@ -1138,6 +1307,8 @@ export function buildPublicShowcaseFromRpc(
     0
   );
 
+  const parsedBioTags = extractBioMetadataTags(row.bio);
+
   const ext: ExtendedUserProfile = {
     id: row.id,
     full_name: fullName,
@@ -1150,7 +1321,7 @@ export function buildPublicShowcaseFromRpc(
     banner_theme:
       PROFILE_BANNER_THEMES.find((t) => t.id === row.banner_theme)?.id ??
       'sakura-crimson',
-    bio: row.bio?.trim() || 'Pelajar aktif di ImmersionTrack.',
+    bio: parsedBioTags.cleanBio || 'Pelajar aktif di ImmersionTrack.',
     jlpt_level: jlptLevel,
     jlpt_target:
       row.jlpt_target === 'N5' ||
@@ -1163,7 +1334,9 @@ export function buildPublicShowcaseFromRpc(
     favorite_media: favoriteMedia,
     favorite_category: favoriteCategory,
     location: '',
-    discord_handle: '',
+    discord_handle: parsedBioTags.discordHandle,
+    astra_display_name: parsedBioTags.astraDisplayName,
+    astra_exam: parsedBioTags.astraExam,
     target_language: row.target_language || 'Japanese',
     daily_goal_minutes: Math.max(
       5,
@@ -1234,6 +1407,9 @@ export async function fetchCommunityLeaderboard(
       bannerUrl: snapshot.profile.banner_url,
       bannerTheme: snapshot.profile.banner_theme,
       bio: snapshot.profile.bio,
+      discordHandle: snapshot.profile.discord_handle || null,
+      astraDisplayName: snapshot.profile.astra_display_name || null,
+      astraExam: snapshot.profile.astra_exam ?? null,
       jlptLevel: snapshot.profile.jlpt_level,
       jlptTarget: snapshot.profile.jlpt_target,
       targetLanguage: snapshot.profile.target_language,

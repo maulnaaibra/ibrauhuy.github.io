@@ -14,6 +14,7 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   full_name text check (full_name is null or char_length(full_name) <= 100),
   username text check (username is null or (char_length(username) <= 32 and username ~ '^[a-z0-9_.-]*$')),
+  phone text check (phone is null or char_length(phone) <= 24),
   avatar_url text check (avatar_url is null or char_length(avatar_url) <= 250000),
   banner_url text check (banner_url is null or char_length(banner_url) <= 250000),
   bio text check (bio is null or char_length(bio) <= 600),
@@ -30,6 +31,7 @@ create table if not exists public.profiles (
 
 alter table public.profiles
   add column if not exists username text,
+  add column if not exists phone text,
   add column if not exists bio text,
   add column if not exists jlpt_level text not null default 'auto',
   add column if not exists jlpt_target text not null default 'N2',
@@ -189,11 +191,19 @@ declare
     nullif(pg_catalog.btrim(new.raw_user_meta_data ->> 'avatar_url'), ''),
     nullif(pg_catalog.btrim(new.raw_user_meta_data ->> 'picture'), '')
   );
+  v_phone text := pg_catalog.left(
+    coalesce(
+      nullif(pg_catalog.btrim(new.phone), ''),
+      nullif(pg_catalog.btrim(new.raw_user_meta_data ->> 'phone'), '')
+    ),
+    24
+  );
   v_full_name text := pg_catalog.left(
     coalesce(
       nullif(pg_catalog.btrim(new.raw_user_meta_data ->> 'full_name'), ''),
       nullif(pg_catalog.btrim(new.raw_user_meta_data ->> 'name'), ''),
       nullif(pg_catalog.split_part(new.email, '@', 1), ''),
+      case when v_phone is not null then 'Pelajar ' || pg_catalog.right(v_phone, 4) else null end,
       'Pelajar Immersion'
     ),
     100
@@ -219,16 +229,19 @@ declare
     ),
     24
   );
+  v_is_disposable boolean := coalesce(new.email, '') ~* '@(mailinator\.com|yopmail\.com|tempmail\.com|temp-mail\.org|10minutemail\.com|guerrillamail\.com|trashmail\.com|getnada\.com|fakeinbox\.com|example\.com|test\.com|fake\.com)$';
   v_is_public boolean := case
     when (new.raw_user_meta_data ->> 'is_public') = 'false' then false
+    when v_is_disposable then false
     else true
   end;
 begin
-  insert into public.profiles (id, full_name, username, avatar_url, is_public)
+  insert into public.profiles (id, full_name, username, phone, avatar_url, is_public)
   values (
     new.id,
     v_full_name,
     v_username,
+    v_phone,
     case
       when v_raw_avatar is not null and pg_catalog.left(v_raw_avatar, 8) = 'https://'
         then pg_catalog.left(v_raw_avatar, 2000)
@@ -248,11 +261,16 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- 6b. Idempotent backfill for existing authenticated users so everyone with an account appears with real photo & username
+-- 6b. Remove known fake/test dummy profiles and backfill valid authenticated users
+delete from public.profiles
+where pg_catalog.lower(coalesce(username, '')) in ('dsaas', 'ajak', 'test_check_1', 'am', 'sapaya')
+   or pg_catalog.lower(coalesce(full_name, '')) in ('sdasdsa', 'yuhu', 'test user', 'akakka', 'apaya');
+
 insert into public.profiles (
   id,
   full_name,
   username,
+  phone,
   avatar_url,
   banner_url,
   bio,
@@ -272,6 +290,11 @@ select
       nullif(pg_catalog.btrim(u.raw_user_meta_data ->> 'full_name'), ''),
       nullif(pg_catalog.btrim(u.raw_user_meta_data ->> 'name'), ''),
       nullif(pg_catalog.split_part(u.email, '@', 1), ''),
+      case
+        when nullif(pg_catalog.btrim(u.phone), '') is not null
+          then 'Pelajar ' || pg_catalog.right(pg_catalog.btrim(u.phone), 4)
+        else null
+      end,
       'Pelajar Immersion'
     ),
     100
@@ -296,6 +319,13 @@ select
     ),
     24
   ) as username,
+  pg_catalog.left(
+    coalesce(
+      nullif(pg_catalog.btrim(u.phone), ''),
+      nullif(pg_catalog.btrim(u.raw_user_meta_data ->> 'phone'), '')
+    ),
+    24
+  ) as phone,
   case
     when coalesce(
       nullif(pg_catalog.btrim(u.raw_user_meta_data ->> 'avatar_url'), ''),
@@ -336,10 +366,14 @@ select
   end as daily_goal_minutes,
   coalesce(u.created_at, pg_catalog.now())
 from auth.users u
+where coalesce(pg_catalog.lower(pg_catalog.split_part(u.email, '@', 1)), '') not in ('dsaas', 'ajak', 'test_check_1', 'am', 'sapaya', 'sdasdsa', 'yuhu', 'akakka', 'apaya')
+  and pg_catalog.lower(coalesce(u.raw_user_meta_data ->> 'full_name', '')) not in ('sdasdsa', 'yuhu', 'test user', 'akakka', 'apaya')
+  and coalesce(u.email, '') !~* '@(mailinator\.com|yopmail\.com|tempmail\.com|temp-mail\.org|10minutemail\.com|guerrillamail\.com|trashmail\.com|getnada\.com|fakeinbox\.com|example\.com|test\.com|fake\.com)$'
 on conflict (id) do update
 set
   full_name = coalesce(nullif(pg_catalog.btrim(public.profiles.full_name), ''), excluded.full_name),
   username = coalesce(nullif(pg_catalog.btrim(public.profiles.username), ''), excluded.username),
+  phone = coalesce(nullif(pg_catalog.btrim(public.profiles.phone), ''), excluded.phone),
   avatar_url = coalesce(nullif(pg_catalog.btrim(public.profiles.avatar_url), ''), excluded.avatar_url),
   banner_url = coalesce(nullif(pg_catalog.btrim(public.profiles.banner_url), ''), excluded.banner_url),
   bio = coalesce(nullif(pg_catalog.btrim(public.profiles.bio), ''), excluded.bio),
