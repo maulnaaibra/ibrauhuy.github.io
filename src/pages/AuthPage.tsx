@@ -28,6 +28,7 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { DiscordSignInButton } from '../components/DiscordSignInButton';
 import { useAuth } from '../context/AuthContext';
+import { PhiliaLogo } from '../components/PhiliaLogo';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset';
 type LoginMethod = 'email' | 'phone';
@@ -287,11 +288,7 @@ export const AuthPage: React.FC = () => {
         <div className="card-pro p-6 sm:p-7 space-y-5 animate-scale-in">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <img
-                src={`${import.meta.env.BASE_URL}philia-logo.svg`}
-                alt="Philia Tracker"
-                className="w-10 h-10 max-w-none rounded-full shadow-sm shadow-sky-500/25 shrink-0"
-              />
+              <PhiliaLogo className="w-10 h-10" />
               <div>
                 <h1 className="text-lg font-extrabold text-slate-900 leading-tight">
                   {activeMode === 'signin'

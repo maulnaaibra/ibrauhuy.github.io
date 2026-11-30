@@ -107,6 +107,7 @@ import { DevicesSection } from '../components/DevicesSection';
 import { LibrarySection } from '../components/LibrarySection';
 import { MediaCatalogBrowser } from '../components/MediaCatalogBrowser';
 import { pullCloudLibraryState } from '../lib/libraryCloudSync';
+import { PhiliaLogo } from '../components/PhiliaLogo';
 import {
   LeftSidebarNavigation,
   ShortcutsHubModal,
@@ -1265,11 +1266,7 @@ export const DashboardPage: React.FC = () => {
             </button>
 
             <Link to="/" className="flex items-center gap-2 sm:gap-3 min-w-0 overflow-hidden group">
-              <img
-                src={`${import.meta.env.BASE_URL}philia-logo.svg`}
-                alt="Philia Tracker"
-                className="w-8 h-8 max-w-none rounded-full shadow-sm shadow-sky-500/25 shrink-0"
-              />
+              <PhiliaLogo className="w-8 h-8" />
               <div className="min-w-0 overflow-hidden">
                 <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                   <h1 className="font-extrabold text-sm sm:text-base leading-tight text-slate-900 group-hover:text-rose-600 transition-colors truncate">

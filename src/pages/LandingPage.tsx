@@ -50,6 +50,7 @@ import { MediaCover } from '../components/MediaCover';
 import { Reveal } from '../components/Reveal';
 import { UserAvatar } from '../components/UserAvatar';
 import { useAuth } from '../context/AuthContext';
+import { PhiliaLogo } from '../components/PhiliaLogo';
 
 interface CatalogPreviewItem {
   id: string;
@@ -332,11 +333,7 @@ export const LandingPage: React.FC = () => {
                 <Menu className="w-4 h-4" />
               )}
             </button>
-            <img
-              src={`${import.meta.env.BASE_URL}philia-logo.svg`}
-              alt="Philia Tracker"
-              className="w-8 h-8 max-w-none rounded-full shadow-sm shadow-sky-500/25 shrink-0"
-            />
+            <PhiliaLogo className="w-8 h-8" />
             <span className="hidden sm:inline font-extrabold text-sm sm:text-base tracking-tight text-slate-900 truncate">
               Philia Tracker
             </span>
@@ -1171,11 +1168,7 @@ export const LandingPage: React.FC = () => {
       <footer className="border-t border-slate-200 bg-white/90 py-8 px-4 sm:px-6 relative z-10">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-semibold text-slate-500">
           <div className="flex items-center gap-2">
-            <img
-              src={`${import.meta.env.BASE_URL}philia-logo.svg`}
-              alt="Philia Tracker"
-              className="w-6 h-6 max-w-none rounded-full"
-            />
+            <PhiliaLogo className="w-6 h-6" withShadow={false} />
             <span className="font-extrabold text-slate-900">
               Philia Tracker
             </span>
