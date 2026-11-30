@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { PenLine, X } from 'lucide-react';
 import { MediaCover } from '../components/MediaCover';
 import {
+  ALL_LOG_CATEGORIES,
   CATEGORY_META,
   PRIMARY_CATEGORIES,
   getCategoryMeta,
+  isNoMediaCategory,
   type ImmersionCategory,
   type ImmersionLog,
 } from '../types';
@@ -68,18 +70,21 @@ export const LogModal: React.FC<LogModalProps> = ({
   if (!isOpen) return null;
 
   const currentMeta = getCategoryMeta(category);
-  const selectableCategories: ImmersionCategory[] = PRIMARY_CATEGORIES.includes(
-    category as (typeof PRIMARY_CATEGORIES)[number]
-  )
-    ? PRIMARY_CATEGORIES
-    : [category, ...PRIMARY_CATEGORIES];
+  const noMedia = isNoMediaCategory(category);
+  const selectableCategories: ImmersionCategory[] =
+    ALL_LOG_CATEGORIES.includes(category) ||
+    PRIMARY_CATEGORIES.includes(category as (typeof PRIMARY_CATEGORIES)[number])
+      ? ALL_LOG_CATEGORIES
+      : [category, ...ALL_LOG_CATEGORIES];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedTitle = title.trim();
+    if (!noMedia && !trimmedTitle) return;
     setSubmitting(true);
     try {
       await onSubmit({
-        title: title.trim(),
+        title: trimmedTitle || 'Aktivitas Tanpa Media',
         category,
         duration_minutes: Math.max(1, Number(duration)),
         cards_mined: Math.max(0, Number(cardsMined)),
@@ -117,32 +122,50 @@ export const LogModal: React.FC<LogModalProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="flex items-start gap-3.5">
-            <MediaCover
-              title={title || currentMeta.label}
-              category={category}
-              className="w-14 h-20 rounded-xl mt-0.5"
-            />
+            {noMedia ? (
+              <div className="w-14 h-20 rounded-xl mt-0.5 bg-slate-100 border border-slate-200 flex flex-col items-center justify-center gap-1 text-slate-500 shrink-0">
+                <PenLine className="w-5 h-5" />
+                <span className="text-[9px] font-bold uppercase tracking-wide">
+                  Tanpa
+                </span>
+                <span className="text-[9px] font-bold uppercase tracking-wide">
+                  Media
+                </span>
+              </div>
+            ) : (
+              <MediaCover
+                title={title || currentMeta.label}
+                category={category}
+                className="w-14 h-20 rounded-xl mt-0.5"
+              />
+            )}
             <div className="flex-1 min-w-0">
               <label className="block text-xs font-medium text-slate-600 mb-1.5">
-                Judul Media / Konten
+                {noMedia ? 'Nama Aktivitas' : 'Judul Media / Konten'}
               </label>
               <input
                 type="text"
-                required
-                placeholder="Contoh: Sousou no Frieren / Steins;Gate"
+                required={!noMedia}
+                placeholder={
+                  noMedia
+                    ? 'Contoh: Nulis artikel, update web portofolio, ngoding'
+                    : 'Contoh: Sousou no Frieren / Steins;Gate'
+                }
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-rose-500 focus:bg-white"
               />
               <p className="text-[11px] text-slate-400 mt-1.5">
-                Sampul media otomatis ditampilkan di riwayat aktivitas Anda.
+                {noMedia
+                  ? 'Dipakai untuk kegiatan tanpa media seperti menulis, ngoding, atau update proyek. Tetap dihitung ke total jam & study.'
+                  : 'Sampul media otomatis ditampilkan di riwayat aktivitas Anda.'}
               </p>
             </div>
           </div>
 
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1.5">
-              Tipe Media
+              Tipe Media / Aktivitas
             </label>
             <div className="grid grid-cols-3 gap-1.5">
               {selectableCategories.map((cat) => {
@@ -168,6 +191,12 @@ export const LogModal: React.FC<LogModalProps> = ({
                 );
               })}
             </div>
+            {noMedia && (
+              <p className="text-[11px] text-slate-400 mt-1.5">
+                Aktivitas tanpa media masuk ke track <strong>Study</strong> dan
+                tetap muncul di riwayat, streak, serta leaderboard.
+              </p>
+            )}
           </div>
 
           <div>

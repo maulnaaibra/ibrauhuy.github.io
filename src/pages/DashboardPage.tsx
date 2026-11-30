@@ -158,6 +158,12 @@ const QUICK_LOG_PRESETS: Array<{
     category: 'audio',
     duration: 25,
   },
+  {
+    label: '+30m Nulis / Update Web',
+    title: 'Nulis / Update Web',
+    category: 'lainnya',
+    duration: 30,
+  },
 ];
 
 const VALID_DASHBOARD_TABS: DashboardTab[] = [

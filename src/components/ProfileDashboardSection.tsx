@@ -140,11 +140,13 @@ export const ProfileDashboardSection: React.FC<
 
   const matchingCatalogSuggestions = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
-    if (!q) return CATALOG_QUICK_LIST.slice(0, 6);
+    if (!q) return CATALOG_QUICK_LIST.slice(0, 5);
     return CATALOG_QUICK_LIST.filter((item) =>
       item.title.toLowerCase().includes(q)
-    ).slice(0, 8);
+    ).slice(0, 5);
   }, [catalogSearch]);
+
+  const showcaseMedia = useMemo(() => topMedia.slice(0, 5), [topMedia]);
 
   const handleOpenEditor = () => {
     setForm(profile);
@@ -1376,7 +1378,7 @@ export const ProfileDashboardSection: React.FC<
               </p>
             </div>
             <span className="text-xs font-mono text-rose-600 font-bold">
-              {topMedia.length} Judul
+              {showcaseMedia.length} / {topMedia.length} Judul
             </span>
           </div>
 
@@ -1386,7 +1388,7 @@ export const ProfileDashboardSection: React.FC<
             </div>
           ) : (
             <div className="grid sm:grid-cols-2 gap-3">
-              {topMedia.map((media) => {
+              {showcaseMedia.map((media) => {
                 const meta = getCategoryMeta(media.category);
                 const dest =
                   media.category !== 'study'

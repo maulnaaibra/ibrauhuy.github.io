@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { CheckSquare, Clock, Pencil, Search, Square, Trash2 } from 'lucide-react';
+import { CheckSquare, Clock, Pencil, PenLine, Search, Square, Trash2 } from 'lucide-react';
 import { MediaCover } from '../components/MediaCover';
-import { getCategoryMeta, type ImmersionLog } from '../types';
+import { getCategoryMeta, isNoMediaCategory, type ImmersionLog } from '../types';
 import { getLocalDateString } from '../utils/stats';
 
 interface ActivityLogListProps {
@@ -268,11 +268,23 @@ export const ActivityLogList: React.FC<ActivityLogListProps> = ({
                       )}
                     </button>
                   )}
-                  <MediaCover
-                    title={log.title}
-                    category={log.category}
-                    className="w-12 h-16 rounded-xl"
-                  />
+                  {isNoMediaCategory(log.category) ? (
+                    <div className="w-12 h-16 rounded-xl bg-slate-100 border border-slate-200 flex flex-col items-center justify-center gap-1 text-slate-500 shrink-0">
+                      <PenLine className="w-4 h-4" />
+                      <span className="text-[8px] font-bold uppercase tracking-wide">
+                        Tanpa
+                      </span>
+                      <span className="text-[8px] font-bold uppercase tracking-wide">
+                        Media
+                      </span>
+                    </div>
+                  ) : (
+                    <MediaCover
+                      title={log.title}
+                      category={log.category}
+                      className="w-12 h-16 rounded-xl"
+                    />
+                  )}
 
                   <div className="space-y-1 min-w-0 pt-0.5">
                     <div className="flex items-center gap-2 flex-wrap">

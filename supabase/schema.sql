@@ -483,7 +483,7 @@ begin
       (select count(*)::bigint from public.immersion_logs l2 where l2.user_id = p.id) as total_sessions,
       (select coalesce(sum(l2.duration_minutes), 0)::bigint from public.immersion_logs l2 where l2.user_id = p.id and l2.category in ('anime','video','movie','audio','watching','listening')) as listening_minutes,
       (select coalesce(sum(l2.duration_minutes), 0)::bigint from public.immersion_logs l2 where l2.user_id = p.id and l2.category in ('manga','visual_novel','light_novel','book','reading')) as reading_minutes,
-      (select coalesce(sum(l2.duration_minutes), 0)::bigint from public.immersion_logs l2 where l2.user_id = p.id and l2.category in ('study')) as study_minutes,
+      (select coalesce(sum(l2.duration_minutes), 0)::bigint from public.immersion_logs l2 where l2.user_id = p.id and l2.category in ('study','lainnya')) as study_minutes,
       array(
         select distinct l3.logged_date::text
         from public.immersion_logs l3
@@ -625,7 +625,7 @@ begin
       (select count(*)::bigint from public.immersion_logs l2 where l2.user_id = p.id) as total_sessions,
       (select coalesce(sum(l2.duration_minutes), 0)::bigint from public.immersion_logs l2 where l2.user_id = p.id and l2.category in ('anime','video','movie','audio','watching','listening')) as listening_minutes,
       (select coalesce(sum(l2.duration_minutes), 0)::bigint from public.immersion_logs l2 where l2.user_id = p.id and l2.category in ('manga','visual_novel','light_novel','book','reading')) as reading_minutes,
-      (select coalesce(sum(l2.duration_minutes), 0)::bigint from public.immersion_logs l2 where l2.user_id = p.id and l2.category in ('study')) as study_minutes,
+      (select coalesce(sum(l2.duration_minutes), 0)::bigint from public.immersion_logs l2 where l2.user_id = p.id and l2.category in ('study','lainnya')) as study_minutes,
       array(
         select distinct l3.logged_date::text
         from public.immersion_logs l3

@@ -15,7 +15,8 @@ export type ImmersionCategory =
   | PrimaryMediaCategory
   | 'watching'
   | 'listening'
-  | 'reading';
+  | 'reading'
+  | 'lainnya';
 
 export interface Profile {
   id: string;
@@ -209,7 +210,25 @@ export const CATEGORY_META: Record<ImmersionCategory, CategoryMeta> = {
     gradientClass: UNIFIED_GRADIENT,
     xpPerHour: 160,
   },
+  lainnya: {
+    label: 'Aktivitas / Tanpa Media',
+    shortLabel: 'Tanpa Media',
+    track: 'study',
+    color: '#64748b',
+    badgeClass: UNIFIED_BADGE,
+    gradientClass: UNIFIED_GRADIENT,
+    xpPerHour: 100,
+  },
 };
+
+/** Semua kategori yang boleh dipakai saat mencatat sesi (termasuk aktivitas tanpa media). */
+export const ALL_LOG_CATEGORIES: ImmersionCategory[] = [
+  ...PRIMARY_CATEGORIES,
+  'lainnya',
+];
+
+export const isNoMediaCategory = (category?: string | null): boolean =>
+  category === 'lainnya';
 
 export function getCategoryMeta(category: string): CategoryMeta {
   if (category in CATEGORY_META) {

@@ -23,9 +23,11 @@ import {
   type PendingTrackedSession,
 } from '../lib/companionClient';
 import {
+  ALL_LOG_CATEGORIES,
   CATEGORY_META,
   PRIMARY_CATEGORIES,
   getCategoryMeta,
+  type ImmersionCategory,
   type PrimaryMediaCategory,
 } from '../types';
 
@@ -50,7 +52,14 @@ export const LiveStopwatch: React.FC<LiveStopwatchProps> = ({
   const [busy, setBusy] = useState(false);
   const [selectedHwnd, setSelectedHwnd] = useState<string>('');
   const [selectedCategory, setSelectedCategory] =
-    useState<PrimaryMediaCategory>('light_novel');
+    useState<ImmersionCategory>('light_novel');
+
+  const toCompanionCategory = (
+    cat: ImmersionCategory
+  ): PrimaryMediaCategory =>
+    PRIMARY_CATEGORIES.includes(cat as PrimaryMediaCategory)
+      ? (cat as PrimaryMediaCategory)
+      : 'study';
 
   const connected = Boolean(companionStatus?.ok);
   const trackingEnabled = Boolean(companionStatus?.trackingEnabled);
@@ -129,7 +138,7 @@ export const LiveStopwatch: React.FC<LiveStopwatchProps> = ({
       await toggleCompanionApp(companionUrl, {
         process: win.process,
         title: win.title,
-        category: win.matchedCategory ?? selectedCategory,
+        category: win.matchedCategory ?? toCompanionCategory(selectedCategory),
         enabled: nextEnabled,
       });
       await onRefreshCompanion();
@@ -156,7 +165,7 @@ export const LiveStopwatch: React.FC<LiveStopwatchProps> = ({
         hwnd: targetWin.hwnd,
         process: targetWin.process,
         title: targetWin.title,
-        category: targetWin.matchedCategory ?? selectedCategory,
+        category: targetWin.matchedCategory ?? toCompanionCategory(selectedCategory),
       });
       await onRefreshCompanion();
       toast.success(
@@ -441,12 +450,12 @@ export const LiveStopwatch: React.FC<LiveStopwatchProps> = ({
             <select
               value={selectedCategory}
               onChange={(e) =>
-                setSelectedCategory(e.target.value as PrimaryMediaCategory)
+                setSelectedCategory(e.target.value as ImmersionCategory)
               }
               aria-label="Pilih kategori tracking"
               className="px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-none focus:border-rose-500"
             >
-              {PRIMARY_CATEGORIES.map((cat) => (
+              {ALL_LOG_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
                   {CATEGORY_META[cat].shortLabel}
                 </option>
